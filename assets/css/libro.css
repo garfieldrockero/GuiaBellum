@@ -105,9 +105,11 @@ html.modo-libro { scroll-padding-top: 0; }
   left: calc(50% + var(--pagina-ancho));
   height: calc(var(--pagina-alto) - 16px);
   flex-direction: column;
+  flex-wrap: wrap;
+  align-content: flex-start;
   gap: 2px;
 }
-.libro[data-vista="doble"] .separador { flex: 0 1 30px; min-height: 0; overflow: hidden; }
+.libro[data-vista="doble"] .separador { flex: none; width: 46px; height: 44px; overflow: hidden; }
 .libro[data-vista="simple"] .libro-separadores {
   width: var(--pagina-ancho);
   margin: 0 auto;
@@ -125,7 +127,7 @@ html.modo-libro { scroll-padding-top: 0; }
   line-height: 1;
   white-space: nowrap;
 }
-.libro[data-vista="simple"] .separador { flex: none; height: 30px; }
+.libro[data-vista="simple"] .separador { flex: none; min-width: 44px; height: 44px; }
 
 .libro .libro-controles {
   display: flex;
@@ -134,7 +136,7 @@ html.modo-libro { scroll-padding-top: 0; }
   align-items: center;
   margin-top: 10px;
 }
-.libro .libro-controles button { min-width: 44px; min-height: 40px; cursor: pointer; }
+.libro .libro-controles button { min-width: 44px; min-height: 44px; cursor: pointer; }
 .libro .libro-controles button:disabled { opacity: .4; cursor: default; }
 .libro .libro-indicador { min-width: 11em; text-align: center; }
 
@@ -161,4 +163,147 @@ html.modo-libro { scroll-padding-top: 0; }
 
 @media print {
   .libro .libro-controles, .libro .libro-separadores { display: none; }
+}
+
+/* ───────── Modo móvil: geometría, posición y animación (el aspecto está en dossier.css) ───────── */
+html.vista-movil {
+  --movil-barra-alto: calc(44px + env(safe-area-inset-top, 0px));
+  --movil-nav-alto: calc(56px + env(safe-area-inset-bottom, 0px));
+}
+html.vista-movil.movil-cajon-abierto { overflow: hidden; }
+/* El aviso queda pegado abajo y la barra de botones, justo encima. */
+html.vista-movil .aviso-no-oficial { padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px)); font-size: 11px; }
+
+.libro[data-vista="movil"] {
+  padding: var(--movil-barra-alto) 0 calc(56px + var(--aviso-alto, 40px));
+  overflow: visible;
+}
+.libro[data-vista="movil"] .libro-escena {
+  width: auto;
+  height: auto;
+  margin: 0;
+  perspective: none;
+  touch-action: pan-y pinch-zoom;
+  min-height: calc(100vh - var(--movil-barra-alto) - 56px - var(--aviso-alto, 40px));
+}
+.libro[data-vista="movil"] .libro-escena.pasando {
+  overflow: hidden;
+  perspective: 1400px;
+  perspective-origin: 50% 40vh;
+}
+.libro .movil-hoja { position: relative; min-width: 0; }
+.libro .movil-hoja[hidden] { display: none; }
+.libro[data-vista="movil"] .pagina {
+  position: relative;
+  inset: auto;
+  display: block;
+  overflow: visible;
+  min-height: calc(100vh - var(--movil-barra-alto) - 56px - var(--aviso-alto, 40px));
+  padding: var(--pagina-margen, 16px);
+  padding-left: max(var(--pagina-margen, 16px), env(safe-area-inset-left, 0px));
+  padding-right: max(var(--pagina-margen, 16px), env(safe-area-inset-right, 0px));
+}
+.libro[data-vista="movil"] .pagina-contenido {
+  overflow: visible;
+  font-size: 16px;
+  line-height: 1.6;
+  max-width: 44em;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
+}
+.libro[data-vista="movil"] .pagina-contenido img,
+.libro[data-vista="movil"] .pagina.portada .pagina-contenido img { width: 100%; max-height: none; height: auto; }
+.libro[data-vista="movil"] .pagina-contenido [id] { scroll-margin-top: calc(var(--movil-barra-alto) + 8px); }
+
+.libro .movil-tabla { max-width: 100%; overflow-x: auto; touch-action: pan-x pan-y pinch-zoom; }
+.libro .movil-tabla:not(.desplaza) { touch-action: pan-y pinch-zoom; }
+.libro[data-vista="movil"] .pagina-contenido .movil-tabla table { width: 100%; max-width: none; }
+.libro[data-vista="movil"] .pagina-contenido :is(th, td) { overflow-wrap: break-word; }
+.libro .movil-tabla[hidden], .libro .pagina-contenido [hidden] { display: none !important; }
+
+.libro .movil-buscador { padding: 8px var(--pagina-margen, 16px) 0; }
+.libro .movil-buscador label { display: block; }
+.libro .movil-buscador input { box-sizing: border-box; width: 100%; min-height: 44px; font-size: 16px; }
+
+.libro .movil-barra-superior {
+  position: fixed;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  right: 0;
+  box-sizing: border-box;
+  height: var(--movil-barra-alto);
+  padding: env(safe-area-inset-top, 0px) max(12px, env(safe-area-inset-right, 0px)) 0 max(12px, env(safe-area-inset-left, 0px));
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  transition: transform .2s ease-out;
+}
+.libro .movil-barra-superior.oculta { transform: translateY(-100%); }
+.libro .movil-capitulo { text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.libro .movil-progreso { height: 4px; overflow: hidden; }
+.libro .movil-progreso-relleno { height: 100%; width: 0; }
+
+.libro .movil-barra-inferior {
+  position: fixed;
+  z-index: 30;
+  left: 0;
+  right: 0;
+  bottom: var(--aviso-alto, 40px);
+  box-sizing: border-box;
+  height: 56px;
+  padding: 6px max(12px, env(safe-area-inset-right, 0px)) 6px max(12px, env(safe-area-inset-left, 0px));
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+.libro .movil-barra-inferior button { min-width: 64px; min-height: 44px; cursor: pointer; }
+.libro .movil-barra-inferior .movil-indice-abrir { flex: 1; max-width: 16em; }
+.libro .movil-barra-inferior button:disabled { opacity: .4; }
+
+.libro .movil-velo { position: fixed; inset: 0; z-index: 50; background: rgba(15, 10, 4, .6); }
+.libro .movil-cajon {
+  position: fixed;
+  z-index: 51;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 86vh;
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  animation: movil-sube .22s ease-out;
+}
+.libro .movil-velo[hidden], .libro .movil-cajon[hidden] { display: none; }
+@media (orientation: landscape) {
+  .libro .movil-cajon { left: auto; width: min(420px, 80vw); top: 0; max-height: none; padding-right: env(safe-area-inset-right, 0px); animation-name: movil-entra; }
+}
+.libro .movil-cajon-cabecera { display: flex; align-items: center; justify-content: space-between; touch-action: none; padding: 6px 12px; }
+.libro .movil-cajon-titulo { margin: 0; }
+.libro .movil-cajon-cerrar, .libro .movil-plegar { min-width: 44px; min-height: 44px; cursor: pointer; }
+.libro .movil-cajon > nav { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 12px 16px; }
+.libro .movil-indice, .libro .movil-indice-sub { list-style: none; margin: 0; padding: 0; }
+.libro .movil-indice-fila { display: flex; gap: 4px; align-items: stretch; }
+.libro .movil-indice .separador { flex: 1; min-width: 0; justify-content: flex-start; white-space: normal; min-height: 44px; padding: 6px 10px; font-size: 15px; line-height: 1.3; }
+.libro .movil-indice-sub a { display: flex; align-items: center; min-height: 44px; padding: 4px 10px; font-size: 14px; }
+.libro .movil-indice-sub .nivel-2 a { padding-left: 20px; }
+.libro .movil-indice-sub .nivel-3 a { padding-left: 36px; }
+.libro .movil-indice-sub[hidden] { display: none; }
+@keyframes movil-sube { from { transform: translateY(40%); opacity: 0; } }
+@keyframes movil-entra { from { transform: translateX(40%); opacity: 0; } }
+
+/* Paso de hoja entre capítulos: la que gira va por encima, con el lomo a la izquierda. */
+.libro .movil-hoja.sale-sig, .libro .movil-hoja.sale-ant { position: absolute; left: 0; right: 0; }
+.libro .movil-hoja.sale-sig { z-index: 2; transform-origin: left center; animation: movil-sale .38s cubic-bezier(.5, .05, .7, .6) forwards; }
+.libro .movil-hoja.entra-ant { z-index: 2; transform-origin: left center; animation: movil-vuelve .38s cubic-bezier(.3, .4, .4, 1) both; }
+.libro .movil-hoja.sale-ant { z-index: 1; }
+.libro .movil-hoja.entra-sig { z-index: 1; }
+@keyframes movil-sale { to { transform: rotateY(-96deg); filter: brightness(.65); } }
+@keyframes movil-vuelve { from { transform: rotateY(-96deg); filter: brightness(.65); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .libro .movil-cajon { animation: none; }
+  .libro .movil-barra-superior { transition: none; }
 }

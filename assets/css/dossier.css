@@ -297,21 +297,113 @@ html:not(.modo-libro) .post-title::after {
 .libro-indicador { font-size: 13px; }
 
 /* ───────── Pantallas estrechas ───────── */
-@media (max-width: 700px) {
-  .libro { --pagina-margen: 22px; }
-  :is(.markdown, .pagina-contenido), :is(.markdown, .pagina-contenido) :is(p, li) { font-size: 14px; line-height: 1.48; }
-  :is(.markdown, .pagina-contenido) table { font-size: 12px; }
-  :is(.markdown, .pagina-contenido) :is(th, td) { padding: 4px 5px; overflow-wrap: anywhere; }
-  :is(.markdown, .pagina-contenido) th { font-size: 11px; }
-  :is(.markdown, .pagina-contenido) h2 { font-size: 19px; }
-  :is(.markdown, .pagina-contenido) h3 { font-size: 16px; }
-  .modo-libro .pagina:not(.portada, .contraportada)::before { font-size: 9.5px; top: 5px; }
-  .modo-libro .pagina.portada::before { top: 6px; font-size: 11px; }
-  .modo-libro .pagina.portada[data-pagina="1"]::after { bottom: 13px; right: 18px; font-size: 18px; padding: 1px 8px; }
-  .portada .post-meta { margin-top: 14px; flex-direction: column; align-items: flex-start; gap: 4px; }
-  .portada .post-meta-sep { display: none; }
-  .libro .pagina-contenido img.post-hero { max-height: calc(var(--pagina-alto) * .18); }
+/* Teléfonos en vertical: dossier continuo sin JS y modo móvil. */
+@media (max-width: 699px) {
+  :is(.markdown, .pagina-contenido), :is(.markdown, .pagina-contenido) :is(p, li) { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+  :is(.markdown, .pagina-contenido) table { font-size: 14px; }
+  :is(.markdown, .pagina-contenido) :is(th, td) { padding: 6px 8px; }
+  :is(.markdown, .pagina-contenido) h2 { font-size: 20px; }
+  :is(.markdown, .pagina-contenido) h3 { font-size: 17px; }
+  html:not(.modo-libro) .guide-toc-list a { padding: 10px 0; font-size: 15px; }
+  /* Tabla de cargos (con icono): cada fila es una ficha, sin desplazamiento lateral. */
+  :is(.markdown, .pagina-contenido) table:has(td img) { display: block; overflow: visible; }
+  :is(.markdown, .pagina-contenido) table:has(td img) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.markdown, .pagina-contenido) table:has(td img) colgroup { display: none; }
+  :is(.markdown, .pagina-contenido) table:has(td img) tbody { display: block; }
+  :is(.markdown, .pagina-contenido) table:has(td img) tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-bottom: 2px solid var(--tinta); }
+  :is(.markdown, .pagina-contenido) table:has(td img) td { display: block; border: 0; min-width: 0; }
+  :is(.markdown, .pagina-contenido) table:has(td img) td:nth-child(n+3) { grid-column: 1 / -1; border-top: 1px dashed var(--tinta-suave); }
+  .vista-movil .libro .pagina-contenido td img, .markdown td img { width: 56px; max-width: 56px; }
 }
+
+/* ───────── Modo móvil (libro.js pone html.vista-movil; la geometría es de libro.css) ───────── */
+.vista-movil .libro { --pagina-margen: 18px; }
+
+/* La hoja: una por capítulo, larga, sin recortes ni adornos del libro. */
+.vista-movil .libro .pagina { clip-path: none; box-shadow: 0 2px 12px rgba(0, 0, 0, .45); }
+.vista-movil .libro .pagina::before, .vista-movil .libro .pagina::after { content: none; }
+.vista-movil .libro .pagina-contenido, .vista-movil .libro .pagina-contenido :is(p, li) { font-size: 16px; line-height: 1.6; overflow-wrap: anywhere; }
+.vista-movil .libro .pagina-contenido :is(h2, h3, h4, a, code) { overflow-wrap: anywhere; }
+.vista-movil .libro .pagina-contenido h2 { font-size: 20px; }
+.vista-movil .libro .pagina-contenido h3 { font-size: 17px; }
+
+/* Portada: la carpeta llena la pantalla. */
+.vista-movil .libro .pagina.portada { min-height: calc(100vh - 130px); min-height: calc(100svh - 130px); }
+.vista-movil .libro .pagina.portada::before { content: "Expediente n.º BLM-0021"; position: static; display: table; margin: 0 0 14px auto; font-size: 13px; }
+.vista-movil .libro .pagina.portada::after { content: "Confidencial"; position: static; display: table; width: auto; margin: 16px 6px 4px auto; padding: 3px 14px; background: none; border: 4px double var(--sello); color: var(--sello); font: 400 24px/1.3 var(--estarcido); letter-spacing: 2px; transform: rotate(-9deg); }
+.vista-movil .libro .portada .post-title { font-size: clamp(32px, 11vw, 52px); }
+.vista-movil .libro .portada .post-meta { flex-direction: column; align-items: flex-start; gap: 4px; margin: 0; }
+.vista-movil .libro .portada .post-meta-sep { display: none; }
+.vista-movil .libro .pagina-contenido img.post-hero { width: min(100%, 340px); height: auto; max-height: none; }
+
+/* Fotos a todo el ancho. */
+.vista-movil .libro .pagina-contenido p:has(> img:only-child) { width: auto; margin-inline: 0; padding: 6px 6px 24px; transform: rotate(-.4deg); }
+.vista-movil .libro .pagina-contenido p > img:only-child { width: 100%; height: auto; max-height: none; }
+
+/* Tablas: cada una se desplaza dentro de su caja, con aviso al pie. */
+.vista-movil .libro .pagina-contenido .movil-tabla { margin: .4em 0 1.2em; }
+.vista-movil .libro .pagina-contenido .movil-tabla > table { margin: 0; }
+.vista-movil .libro .pagina-contenido :is(th, td) { font-size: 16px; line-height: 1.4; overflow-wrap: break-word; }
+.vista-movil .libro .pagina-contenido th { font-size: 13px; }
+.vista-movil .libro .pagina-contenido td:first-child strong { font-size: 16px; }
+.vista-movil .libro .pagina-contenido table:has(tr > :nth-child(3)):not(:has(td img)) td:last-child { min-width: 15em; }
+.vista-movil .movil-tabla.desplaza:not(.al-final) { border-right: 3px dashed var(--sello); }
+.vista-movil .movil-tabla.desplaza::after { content: "Desliza la tabla para ver más →"; display: block; position: static; padding: 4px 0 0; font: 700 18px/1.2 var(--mano); color: var(--boli); text-align: right; }
+.vista-movil .movil-tabla.desplaza.al-final::after { content: "Fin de la tabla"; }
+
+/* Glosario: cada fila es una ficha. */
+.vista-movil .libro .pagina-contenido table.tabla-glosario { display: block; border: 0; background: none; }
+.vista-movil .libro .tabla-glosario thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.vista-movil .libro .tabla-glosario :is(tbody, td) { display: block; }
+.vista-movil .libro .tabla-glosario tr { display: block; margin: 0 0 10px; padding: 8px 10px; background: var(--papel-claro); border: 1px solid rgba(34, 30, 22, .5); border-left: 6px solid var(--manila-sombra); box-shadow: 1px 2px 4px rgba(40, 30, 10, .18); }
+.vista-movil .libro .tabla-glosario tr[hidden] { display: none; }
+.vista-movil .libro .pagina-contenido .tabla-glosario td { border: 0; padding: 2px 0; min-width: 0; overflow-wrap: anywhere; }
+.vista-movil .libro .tabla-glosario td:first-child { font-weight: 700; }
+.vista-movil .libro .tabla-glosario td[data-etiqueta]::before { content: attr(data-etiqueta) ": "; font-size: 13px; font-weight: 400; color: var(--tinta-suave); }
+.vista-movil .libro .tabla-glosario td:empty { display: none; }
+
+.movil-buscador { margin: 0; padding: 10px 12px; background: var(--manila); box-shadow: 1px 3px 8px rgba(30, 22, 6, .3); }
+.movil-buscador label { display: block; font: 700 14px/1.4 var(--maquina); color: var(--tinta); }
+.movil-buscador input { display: block; width: 100%; min-height: 44px; margin-top: 4px; padding: 6px 10px; background: var(--papel-claro); color: var(--tinta); border: 2px solid var(--tinta); border-radius: 2px; font: 400 16px/1.3 var(--maquina); }
+.vista-movil .libro .movil-buscador-estado { margin: 6px 0 0; font-size: 14px; color: var(--tinta); }
+
+/* Índice como hoja dentro del capítulo. */
+.vista-movil .libro .pagina .pagina-contenido ol.indice-lista > li { font-size: 16px; }
+.vista-movil .libro .pagina .pagina-contenido ol.indice-lista a { flex: 1; display: flex; align-items: center; min-height: 44px; }
+.vista-movil .indice-num { display: none; }
+
+/* Barras fijas de cartón. */
+.movil-barra-superior, .movil-barra-inferior { background: var(--ruido), var(--manila); color: var(--tinta); }
+.movil-barra-superior { border-bottom: 1px solid #5c4a26; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); }
+.movil-capitulo { display: block; padding: 8px 14px 6px; font: 400 17px/1.2 var(--estarcido); letter-spacing: 1px; text-transform: uppercase; }
+.movil-progreso { height: 5px; background: rgba(34, 30, 22, .22); }
+.movil-progreso-relleno { height: 100%; background: var(--sello); }
+.movil-barra-inferior { border-top: 1px solid #5c4a26; box-shadow: 0 -2px 8px rgba(0, 0, 0, .4); }
+.movil-barra-inferior button, .movil-cajon-cerrar, .movil-plegar { min-width: 44px; min-height: 44px; background: var(--papel-claro); color: var(--tinta); border: 1px solid #5c4a26; border-radius: 3px; box-shadow: 0 2px 0 #5c4a26; font: 700 15px/1.2 var(--maquina); cursor: pointer; }
+.movil-barra-inferior button:active { transform: translateY(2px); box-shadow: none; }
+.movil-barra-inferior button:disabled { opacity: .45; }
+
+/* Cajón del índice: separadores de cartulina en lista. */
+.movil-velo { background: rgba(10, 12, 6, .65); }
+.movil-cajon { background: var(--ruido), var(--papel); color: var(--tinta); box-shadow: 0 -6px 24px rgba(0, 0, 0, .55); border-top: 8px solid var(--manila-sombra); }
+.movil-cajon-cabecera { background: var(--ruido), var(--manila); border-bottom: 3px double var(--tinta); }
+.movil-cajon-titulo { margin: 0; color: var(--tinta); font: 400 22px/1.2 var(--estarcido); text-transform: uppercase; letter-spacing: 1px; }
+.movil-indice, .movil-indice-sub { list-style: none; margin: 0; padding: 0; }
+.movil-indice-capitulo { margin-bottom: 6px; }
+.movil-indice-fila { gap: 6px; }
+.movil-indice a { display: flex; align-items: center; min-height: 44px; color: var(--tinta); text-decoration: none; font: 400 15px/1.35 var(--maquina); overflow-wrap: anywhere; }
+.movil-indice .separador { flex: 1; min-width: 0; padding: 8px 12px; background: var(--manila); border: 1px solid rgba(40, 28, 6, .4); border-radius: 0 9px 9px 0; box-shadow: 2px 2px 4px rgba(0, 0, 0, .25); font-weight: 700; }
+.movil-indice-capitulo:nth-child(4n+2) .separador { background: #a9b58a; }
+.movil-indice-capitulo:nth-child(4n+3) .separador { background: #d9a48c; }
+.movil-indice-capitulo:nth-child(4n) .separador { background: #a8bcc0; }
+.movil-indice-capitulo.actual .separador { background: var(--papel-claro); border: 2px solid var(--sello); border-left-width: 9px; }
+.movil-indice-sub { margin: 4px 0 8px 14px; border-left: 1px dashed var(--tinta-suave); }
+.movil-indice-sub a { padding: 4px 10px; }
+.movil-indice-sub .nivel-3 a { padding-left: 26px; font-size: 14px; }
+.movil-plegar::before { content: "▸"; display: inline-block; }
+.movil-plegar[aria-expanded="true"]::before { content: "▾"; }
+
+.vista-movil .aviso-no-oficial { font-size: 11px; line-height: 1.35; padding-block: 3px; }
 
 @media print {
   body, .post-article { background: #fff !important; box-shadow: none !important; }

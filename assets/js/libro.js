@@ -48,7 +48,8 @@
     deshacer = [];
     movidos = new Set();
     if (libro) libro.remove();
-    libro = escena = null;
+    libro = escena = m = null;
+    raiz.classList.remove('vista-movil', 'movil-cajon-abierto');
     hojas = []; paginas = []; separadores = [];
     fin = null;
   }
@@ -255,7 +256,7 @@
   }
 
   function construir() {
-    doble = window.innerWidth >= 1100;
+    doble = modoActual() === 'doble';
     libro = crear('div', 'libro');
     libro.dataset.vista = doble ? 'doble' : 'simple';
     escena = crear('div', 'libro-escena');
@@ -281,11 +282,11 @@
 
     // Tamaño de página: que el libro entero quepa en la ventana.
     var arriba = libro.getBoundingClientRect().top;
-    var reserva = doble ? 90 : 128;
+    var reserva = doble ? 96 : 144;
     alto = Math.round(Math.max(420, Math.min(1100, window.innerHeight - arriba - reserva)));
     var disponible = raiz.clientWidth;
     ancho = Math.round(doble
-      ? Math.min((disponible - 100) / 2, alto * 0.78)
+      ? Math.min((disponible - 200) / 2, alto * 0.78)
       : Math.min(disponible - 24, alto * 0.8));
     libro.style.setProperty('--pagina-ancho', ancho + 'px');
     libro.style.setProperty('--pagina-alto', alto + 'px');
@@ -575,7 +576,10 @@
     };
   }
 
-  function paso(d) { irVista(actual + d); }
+  function paso(d) {
+    if (m) irCapitulo(actual + d);
+    else irVista(actual + d);
+  }
 
   function irId(id, opciones) {
     var n = paginaDeId(id);
@@ -584,7 +588,8 @@
     opciones = opciones || {};
     opciones.id = id;
     opciones.pagina = n;
-    irVista(vistaDe(n), opciones);
+    if (m) irCapitulo(n, opciones);
+    else irVista(vistaDe(n), opciones);
     return true;
   }
 
@@ -605,7 +610,7 @@
 
   // Clic cerca del borde exterior de la hoja.
   window.addEventListener('click', function (e) {
-    if (!libro || !escena.contains(e.target) || e.target.closest('a, button, summary, input')) return;
+    if (!libro || m || !escena.contains(e.target) || e.target.closest('a, button, summary, input')) return;
     if (String(window.getSelection())) return;
     var r = escena.getBoundingClientRect();
     var borde = Math.min(48, r.width * 0.1);
@@ -614,7 +619,14 @@
   });
 
   window.addEventListener('keydown', function (e) {
+    if (m && e.key === 'Escape') { cerrarCajon(true); return; }
     if (!libro || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.defaultPrevented) return;
+    if (m) {
+      if (!m.cajon.hidden || e.target.closest('input, .movil-tabla')) return;
+      if (e.key === 'ArrowRight') { e.preventDefault(); paso(1); }
+      else if (e.key === 'ArrowLeft') { e.preventDefault(); paso(-1); }
+      return;
+    }
     if (e.target.closest && e.target.closest('input, textarea, select, [contenteditable]')) return;
     var d = e.key === 'ArrowRight' || e.key === 'PageDown' ? 1
       : e.key === 'ArrowLeft' || e.key === 'PageUp' ? -1 : 0;
@@ -625,7 +637,7 @@
 
   var toque = null;
   window.addEventListener('touchstart', function (e) {
-    toque = libro && e.touches.length === 1 && escena.contains(e.target)
+    toque = libro && !m && e.touches.length === 1 && escena.contains(e.target)
       ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
   }, { passive: true });
   window.addEventListener('touchend', function (e) {
@@ -639,12 +651,455 @@
     if (libro) irId(idDeHash(location.hash));
   });
 
+  /* ---------- Modo móvil: un capítulo cada vez, como una hoja larga con scroll normal ---------- */
+
+  var m = null;              // {hojas, barra, rotulo, relleno, nav, velo, cajon, abridor, sitio}
+
+  function modoActual() {
+    if (window.innerWidth < 700 || window.innerHeight < 640) return 'movil';
+    return window.innerWidth >= 1100 ? 'doble' : 'simple';
+  }
+
+  function boton(clase, texto, etiqueta, accion) {
+    var b = crear('button', clase, texto);
+    b.type = 'button';
+    if (etiqueta) b.setAttribute('aria-label', etiqueta);
+    b.addEventListener('click', accion);
+    return b;
+  }
+
+  function sinAcentos(t) { return t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
+
+  /* Cada tabla, en una caja que se desplaza en horizontal. */
+  function envolverTabla(tabla) {
+    var caja = crear('div', 'movil-tabla');
+    tabla.parentNode.insertBefore(caja, tabla);
+    deshacer.push(function () { caja.remove(); });
+    mover(tabla, caja);
+    caja.addEventListener('scroll', function () { pistaDeTabla(caja); }, { passive: true });
+  }
+
+  function pistaDeTabla(caja) {
+    var sobra = caja.scrollWidth - caja.clientWidth;
+    caja.classList.toggle('desplaza', sobra > 1);
+    caja.classList.toggle('al-final', sobra > 1 && caja.scrollLeft >= sobra - 2);
+    if (sobra > 1) caja.tabIndex = 0;
+    else caja.removeAttribute('tabindex');
+  }
+
+  /* Glosario: filas como tarjetas y un buscador que filtra por el texto. */
+  function prepararGlosario(seccion) {
+    var tablas = seccion.querySelectorAll('table');
+    Array.prototype.forEach.call(tablas, function (t) {
+      var rotulos = t.tHead ? Array.prototype.map.call(t.tHead.rows[0].cells, function (c) { return c.textContent.trim(); }) : [];
+      t.classList.add('tabla-glosario');
+      deshacer.push(function () { t.classList.remove('tabla-glosario'); });
+      Array.prototype.forEach.call(t.tBodies, function (cuerpo) {
+        Array.prototype.forEach.call(cuerpo.rows, function (tr) {
+          Array.prototype.forEach.call(tr.cells, function (td, i) {
+            td.setAttribute('data-etiqueta', rotulos[i] || '');
+            deshacer.push(function () { td.removeAttribute('data-etiqueta'); });
+          });
+        });
+      });
+    });
+
+    var buscador = crear('div', 'movil-buscador');
+    var rotulo = crear('label', '', 'Buscar en el glosario');
+    var campo = crear('input');
+    var estado = crear('p', 'movil-buscador-estado');
+    campo.type = 'search';
+    campo.id = 'movil-buscar';
+    campo.autocomplete = 'off';
+    campo.enterKeyHint = 'search';
+    rotulo.htmlFor = campo.id;
+    estado.setAttribute('aria-live', 'polite');
+    buscador.append(rotulo, campo, estado);
+    seccion.prepend(buscador);
+
+    var contenido = seccion.querySelector('.pagina-contenido');
+    function filtrar() {
+      var q = sinAcentos(campo.value.trim());
+      var total = 0;
+      Array.prototype.forEach.call(tablas, function (t) {
+        var quedan = 0;
+        Array.prototype.forEach.call(t.tBodies, function (cuerpo) {
+          Array.prototype.forEach.call(cuerpo.rows, function (tr) {
+            var si = !q || sinAcentos(tr.textContent).indexOf(q) >= 0;
+            tr.hidden = !si;
+            if (si) quedan++;
+          });
+        });
+        total += quedan;
+        var bloque = t.parentElement.classList.contains('movil-tabla') ? t.parentElement : t;
+        bloque.hidden = !quedan;
+        // El título de la tabla (h3 anterior) se esconde con ella.
+        var previo = bloque.previousElementSibling;
+        while (previo && !/^H[23]$/.test(previo.nodeName) && !previo.matches('table, .movil-tabla')) previo = previo.previousElementSibling;
+        if (previo && previo.nodeName === 'H3') previo.hidden = !quedan;
+      });
+      estado.textContent = q ? total + (total === 1 ? ' resultado' : ' resultados') : '';
+      Array.prototype.forEach.call(contenido.querySelectorAll('.movil-tabla'), pistaDeTabla);
+      progreso();
+    }
+    campo.addEventListener('input', filtrar);
+    m.limpiarBusqueda = function () {
+      if (!campo.value) return;
+      campo.value = '';
+      filtrar();
+    };
+    deshacer.push(function () {
+      contenido.querySelectorAll('[hidden]').forEach(function (e) { e.hidden = false; });
+      tablas.forEach(function (t) { t.querySelectorAll('tr[hidden]').forEach(function (e) { e.hidden = false; }); });
+    });
+  }
+
+  function construirMovil() {
+    libro = crear('div', 'libro');
+    libro.dataset.vista = 'movil';
+    escena = crear('div', 'libro-escena');
+    m = { hojas: [], limpiarBusqueda: function () {}, sitio: null };
+
+    var barra = crear('header', 'movil-barra-superior');
+    var rotulo = crear('span', 'movil-capitulo');
+    var medidor = crear('div', 'movil-progreso');
+    var relleno = crear('div', 'movil-progreso-relleno');
+    medidor.setAttribute('role', 'progressbar');
+    medidor.setAttribute('aria-label', 'Lectura del capítulo');
+    medidor.setAttribute('aria-valuemin', '0');
+    medidor.setAttribute('aria-valuemax', '100');
+    medidor.appendChild(relleno);
+    barra.append(rotulo, medidor);
+
+    var nav = crear('nav', 'movil-barra-inferior');
+    nav.setAttribute('aria-label', 'Capítulos');
+    var antes = boton('movil-anterior', '←', 'Capítulo anterior', function () { paso(-1); });
+    var abrir = boton('movil-indice-abrir', 'Índice', '', function () { abrirCajon(); });
+    var despues = boton('movil-siguiente', '→', 'Capítulo siguiente', function () { paso(1); });
+    abrir.setAttribute('aria-haspopup', 'dialog');
+    abrir.setAttribute('aria-expanded', 'false');
+    nav.append(antes, abrir, despues);
+    m.barra = barra; m.rotulo = rotulo; m.medidor = medidor; m.relleno = relleno;
+    m.nav = nav; m.abridor = abrir;
+
+    libro.append(barra, escena, nav);
+    raiz.classList.add('modo-libro', 'vista-movil');
+    document.querySelector('.main').after(libro);
+    medirAviso();
+
+    articulo.querySelectorAll('details:not([open])').forEach(function (d) {
+      d.open = true;
+      deshacer.push(function () { d.open = false; });
+    });
+
+    // Capítulos: la portada y cada h2 con lo que le sigue.
+    var portada = [], grupos = [], final = [];
+    var pasadoElTexto = false;
+    Array.prototype.forEach.call(articulo.children, function (e) {
+      if (e === markdown) { pasadoElTexto = true; return; }
+      (pasadoElTexto ? final : portada).push(e);
+    });
+    Array.prototype.forEach.call(markdown.children, function (e) {
+      if (e.nodeName === 'H2') grupos.push({ h2: e, bloques: [e] });
+      else if (grupos.length) grupos[grupos.length - 1].bloques.push(e);
+      else portada.push(e);
+    });
+    if (grupos.length) Array.prototype.push.apply(grupos[grupos.length - 1].bloques, final);
+    grupos.unshift({ h2: null, bloques: portada });
+
+    paginas = grupos.map(function (g, n) {
+      var seccion = crear('section', 'movil-hoja');
+      var pagina = crear('div', 'pagina ' + (g.h2 ? 'inicio-capitulo' : 'portada'));
+      var contenido = crear('div', 'pagina-contenido markdown');
+      var corto = g.h2 ? capituloCorto(g.h2) : 'Portada';
+      pagina.tabIndex = -1;
+      pagina.dataset.pagina = n + 1;
+      if (g.h2) seccion.dataset.capitulo = pagina.dataset.capitulo = corto;
+      pagina.appendChild(contenido);
+      seccion.appendChild(pagina);
+      seccion.hidden = true;
+      escena.appendChild(seccion);
+      g.bloques.forEach(function (b) { mover(b, contenido); });
+      Array.prototype.forEach.call(contenido.querySelectorAll('table'), envolverTabla);
+      if (g.h2 && g.h2.id === 'glosario') prepararGlosario(seccion);
+      return { el: pagina, seccion: seccion, h2: g.h2, corto: corto,
+               titulo: g.h2 ? textoCapitulo(g.h2) : 'Portada' };
+    });
+
+    construirCajon();
+    gestos();
+    actual = -1;
+  }
+
+  function construirCajon() {
+    var velo = crear('div', 'movil-velo');
+    var cajon = crear('div', 'movil-cajon');
+    var cabecera = crear('div', 'movil-cajon-cabecera');
+    var titulo = crear('p', 'movil-cajon-titulo', 'Índice');
+    var cerrar = boton('movil-cajon-cerrar', '✕', 'Cerrar el índice', function () { cerrarCajon(true); });
+    titulo.id = 'movil-cajon-titulo';
+    cabecera.append(titulo, cerrar);
+    cajon.setAttribute('role', 'dialog');
+    cajon.setAttribute('aria-modal', 'true');
+    cajon.setAttribute('aria-labelledby', titulo.id);
+    var nav = crear('nav');
+    var lista = crear('ol', 'movil-indice');
+    paginas.forEach(function (p, n) {
+      var li = crear('li', 'movil-indice-capitulo');
+      var fila = crear('div', 'movil-indice-fila');
+      var enlace = crear('a', 'separador', p.titulo);
+      enlace.setAttribute('href', p.h2 ? '#' + p.h2.id : '#');
+      enlace.dataset.capitulo = p.corto;
+      fila.appendChild(enlace);
+      li.appendChild(fila);
+      if (!p.h2) {
+        enlace.addEventListener('click', function (e) { e.preventDefault(); irCapitulo(n); });
+      }
+      var titulos = p.el.querySelectorAll('h3[id], h4[id]');
+      if (titulos.length) {
+        var sub = crear('ol', 'movil-indice-sub');
+        sub.hidden = true;
+        Array.prototype.forEach.call(titulos, function (h) {
+          var hijo = crear('li', h.nodeName === 'H3' ? 'nivel-2' : 'nivel-3');
+          var a = crear('a', '', h.textContent.trim());
+          a.setAttribute('href', '#' + h.id);
+          hijo.appendChild(a);
+          sub.appendChild(hijo);
+        });
+        var plegar = boton('movil-plegar', '', 'Apartados de ' + p.titulo, function () {
+          sub.hidden = !sub.hidden;
+          plegar.setAttribute('aria-expanded', String(!sub.hidden));
+        });
+        plegar.setAttribute('aria-expanded', 'false');
+        fila.appendChild(plegar);
+        li.appendChild(sub);
+      }
+      lista.appendChild(li);
+    });
+    nav.appendChild(lista);
+    cajon.append(cabecera, nav);
+    velo.hidden = cajon.hidden = true;
+    velo.addEventListener('click', function () { cerrarCajon(true); });
+    cajon.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab') return;
+      // El foco no sale del cajón mientras está abierto.
+      var f = Array.prototype.filter.call(cajon.querySelectorAll('a, button'), function (x) { return x.offsetParent !== null; });
+      var i = f.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    });
+
+    // Deslizar hacia abajo desde la cabecera, o hacia un lado, lo cierra.
+    var inicio = null;
+    cajon.addEventListener('pointerdown', function (e) {
+      inicio = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, arriba: cabecera.contains(e.target) };
+    });
+    cajon.addEventListener('pointerup', function (e) {
+      if (!inicio) return;
+      var dx = e.clientX - inicio.x, dy = e.clientY - inicio.y;
+      if ((inicio.arriba && dy > 60) || (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy))) cerrarCajon(true);
+      inicio = null;
+    });
+
+    libro.append(velo, cajon);
+    m.velo = velo; m.cajon = cajon;
+  }
+
+  function fondoInerte(si) {
+    [m.barra, escena, m.nav].forEach(function (e) { e.inert = si; });
+    raiz.classList.toggle('movil-cajon-abierto', si);
+  }
+
+  function abrirCajon() {
+    m.velo.hidden = m.cajon.hidden = false;
+    m.abridor.setAttribute('aria-expanded', 'true');
+    fondoInerte(true);
+    var entradas = m.cajon.querySelectorAll('.movil-indice-capitulo');
+    Array.prototype.forEach.call(entradas, function (li, i) {
+      li.classList.toggle('actual', i === actual);
+      var a = li.querySelector('.separador');
+      if (i === actual) a.setAttribute('aria-current', 'location');
+      else a.removeAttribute('aria-current');
+      var sub = li.querySelector('.movil-indice-sub');
+      if (sub) {
+        sub.hidden = i !== actual;
+        li.querySelector('.movil-plegar').setAttribute('aria-expanded', String(i === actual));
+      }
+    });
+    var marcado = entradas[actual].querySelector('.separador');
+    marcado.scrollIntoView({ block: 'center' });
+    marcado.focus({ preventScroll: true });
+  }
+
+  function cerrarCajon(devolverFoco) {
+    if (!m || m.cajon.hidden) return;
+    m.velo.hidden = m.cajon.hidden = true;
+    m.abridor.setAttribute('aria-expanded', 'false');
+    fondoInerte(false);
+    if (devolverFoco) m.abridor.focus({ preventScroll: true });
+  }
+
+  function medirAviso() {
+    var aviso = document.querySelector('.aviso-no-oficial');
+    raiz.style.setProperty('--aviso-alto', (aviso ? aviso.offsetHeight : 0) + 'px');
+  }
+
+  function progreso() {
+    if (!m) return;
+    var recorrido = raiz.scrollHeight - window.innerHeight;
+    var p = recorrido > 0 ? Math.max(0, Math.min(1, window.scrollY / recorrido)) : 1;
+    m.relleno.style.width = (p * 100).toFixed(1) + '%';
+    m.medidor.setAttribute('aria-valuenow', String(Math.round(p * 100)));
+  }
+
+  /* Primer elemento que se ve bajo la barra, para volver a él tras girar o cambiar de modo. */
+  function sitioDeLectura() {
+    var p = paginas[actual];
+    if (!p) return null;
+    var lista = p.el.querySelectorAll('h2, h3, h4, p, li, tr, img');
+    for (var i = 0; i < lista.length; i++) {
+      var r = lista[i].getBoundingClientRect();
+      if (r.height && r.bottom > 60) return { nodo: lista[i], top: r.top, alto: r.height, y: window.scrollY, pagina: actual };
+    }
+    return null;
+  }
+
+  function bajarA(el, top) {
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - top), behavior: 'instant' });
+    m.ultimoY = window.scrollY;
+    m.barra.classList.remove('oculta');
+  }
+
+  function irCapitulo(n, opciones) {
+    opciones = opciones || {};
+    n = Math.max(0, Math.min(paginas.length - 1, n));
+    cerrarCajon(false);
+    if (fin) fin();
+    var desde = actual;
+    var nueva = paginas[n];
+    var objetivo = opciones.id ? document.getElementById(opciones.id) : null;
+    var vieja = desde >= 0 && desde !== n ? paginas[desde] : null;
+    var yVieja = window.scrollY;
+    actual = n;
+    nueva.seccion.hidden = false;
+    if (vieja) vieja.seccion.hidden = true;
+    if (objetivo && opciones.id !== (nueva.h2 && nueva.h2.id)) {
+      m.limpiarBusqueda();
+      bajarA(objetivo, 60);
+    } else if (opciones.nodo) {
+      bajarA(opciones.nodo, opciones.top === undefined ? 60 : opciones.top);
+    } else if (desde !== n || objetivo) {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      m.ultimoY = 0;
+      m.barra.classList.remove('oculta');
+    }
+    Array.prototype.forEach.call(nueva.seccion.querySelectorAll('.movil-tabla'), pistaDeTabla);
+    m.rotulo.textContent = nueva.corto;
+    m.nav.querySelector('.movil-anterior').disabled = n === 0;
+    m.nav.querySelector('.movil-siguiente').disabled = n === paginas.length - 1;
+    progreso();
+    if (opciones.url !== false) escribirUrl(opciones.id !== undefined ? opciones.id : (nueva.h2 ? nueva.h2.id : ''));
+    m.sitio = sitioDeLectura();
+
+    function terminar() {
+      if (opciones.foco !== false) (objetivo || nueva.el).focus({ preventScroll: true });
+    }
+    if (objetivo && !objetivo.hasAttribute('tabindex')) {
+      objetivo.tabIndex = -1;
+      deshacer.push(function () { objetivo.removeAttribute('tabindex'); });
+    }
+    if (!vieja || opciones.animar === false) { terminar(); return; }
+    if (reducido.matches) {
+      escena.classList.remove('fundido');
+      void escena.offsetWidth;
+      escena.classList.add('fundido');
+      terminar();
+      return;
+    }
+    // Paso de hoja: la vieja se queda donde se estaba leyendo y una de las dos gira.
+    var adelante = n > desde;
+    vieja.seccion.hidden = false;
+    vieja.seccion.inert = true;
+    vieja.seccion.style.top = -yVieja + window.scrollY + 'px';
+    vieja.seccion.classList.add(adelante ? 'sale-sig' : 'sale-ant');
+    nueva.seccion.classList.add(adelante ? 'entra-sig' : 'entra-ant');
+    escena.classList.add('pasando');
+    var reloj = setTimeout(function () { if (fin) fin(); }, 420);
+    fin = function () {
+      clearTimeout(reloj);
+      fin = null;
+      vieja.seccion.hidden = true;
+      vieja.seccion.inert = false;
+      vieja.seccion.style.top = '';
+      vieja.seccion.classList.remove('sale-sig', 'sale-ant');
+      nueva.seccion.classList.remove('entra-sig', 'entra-ant');
+      escena.classList.remove('pasando');
+      progreso();
+      terminar();
+    };
+  }
+
+  /* Deslizar en horizontal para cambiar de capítulo, sin estorbar al scroll ni a las tablas anchas. */
+  function gestos() {
+    var inicio = null;
+    escena.addEventListener('pointerdown', function (e) {
+      inicio = null;
+      if (e.pointerType === 'mouse' || e.isPrimary === false) return;
+      if (e.target.closest('.movil-tabla.desplaza, pre, input, button, .movil-buscador')) return;
+      inicio = { x: e.clientX, y: e.clientY, t: e.timeStamp };
+    });
+    escena.addEventListener('pointercancel', function () { inicio = null; });
+    escena.addEventListener('pointerup', function (e) {
+      if (!inicio) return;
+      var dx = e.clientX - inicio.x, dy = e.clientY - inicio.y, t = e.timeStamp - inicio.t;
+      inicio = null;
+      if (t > 900 || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || String(window.getSelection())) return;
+      paso(dx < 0 ? 1 : -1);
+    });
+  }
+
+  window.addEventListener('scroll', function () {
+    if (!m || !libro) return;
+    var y = window.scrollY;
+    if (y > m.ultimoY + 6 && y > 80) m.barra.classList.add('oculta');
+    else if (y < m.ultimoY - 6 || y <= 80) m.barra.classList.remove('oculta');
+    m.ultimoY = y;
+    progreso();
+    clearTimeout(m.anota);
+    var actualM = m;
+    m.anota = setTimeout(function () {
+      if (m === actualM && window.innerWidth === m.anchoVisto) m.sitio = sitioDeLectura();
+    }, 120);
+  }, { passive: true });
+
+  /* Al girar el teléfono cambia el ancho y el texto se recoloca: se vuelve al mismo sitio. */
+  function recolocarMovil() {
+    if (!m) return;
+    medirAviso();
+    if (window.innerWidth !== m.anchoVisto) {
+      m.anchoVisto = window.innerWidth;
+      var s = m.sitio;
+      // Si el bloque estaba cortado por arriba, se conserva la parte ya leída, no los píxeles.
+      if (s && s.pagina === actual && s.y > 0) {
+        bajarA(s.nodo, s.top >= 0 ? Math.min(s.top, 60) : s.top / s.alto * s.nodo.getBoundingClientRect().height);
+      }
+      Array.prototype.forEach.call(paginas[actual].seccion.querySelectorAll('.movil-tabla'), pistaDeTabla);
+      m.sitio = sitioDeLectura();
+    }
+    progreso();
+  }
+
   /* ---------- Arranque y repaginado ---------- */
 
   function paginar(ancla) {
     var t = performance.now();
     try {
       restaurar();
+      if (modoActual() === 'movil') {
+        situarMovil(ancla);
+        libro.dataset.ms = Math.round(performance.now() - t);
+        return;
+      }
       construir();
       var n = -1;
       if (ancla && ancla.nodo) {
@@ -667,9 +1122,33 @@
     }
   }
 
+  function situarMovil(ancla) {
+    construirMovil();
+    m.anchoVisto = window.innerWidth;
+    m.ultimoY = 0;
+    history.scrollRestoration = 'manual';
+    var base = { animar: false, foco: false };
+    if (ancla && ancla.id && irId(ancla.id, base)) return;
+    var hoja = ancla && ancla.nodo && (ancla.nodo.nodeType === 1 ? ancla.nodo : ancla.nodo.parentElement).closest('.pagina');
+    if (hoja && libro.contains(hoja)) {
+      irCapitulo(Number(hoja.dataset.pagina) - 1, { animar: false, foco: false, nodo: ancla.nodo.nodeType === 1 ? ancla.nodo : ancla.nodo.parentElement });
+      return;
+    }
+    if (!irId(idDeHash(location.hash), { animar: false, foco: false })) irCapitulo(0, { animar: false, foco: false, url: false });
+  }
+
   /* El primer bloque de la página que se está leyendo. En el índice o la portada basta el número. */
   function anclaActual() {
     if (!libro) return null;
+    if (m) {
+      var s = m.sitio && m.sitio.pagina === actual ? m.sitio : sitioDeLectura();
+      // Al principio de un capítulo basta con su título.
+      if (!s || window.scrollY < 40) {
+        var p = paginas[actual];
+        return p.h2 ? { id: p.h2.id, nodo: p.h2, pagina: 0 } : { nodo: null, pagina: 0 };
+      }
+      return { nodo: s.nodo, pagina: 0 };
+    }
     var ver = visibles(actual);
     var n = ver[0];
     // Si lo último que se pidió sigue a la vista (quizá en la página derecha), ese es el sitio.
@@ -700,26 +1179,19 @@
       if (!libro) return;
       var medida = window.innerWidth + 'x' + window.innerHeight;
       var reloj = 0;
-      new ResizeObserver(function () {
+      function alCambiar() {
         clearTimeout(reloj);
         reloj = setTimeout(function () {
           var nueva = window.innerWidth + 'x' + window.innerHeight;
           if (nueva === medida || !libro) return;
           medida = nueva;
+          // En móvil el alto cambia solo (barra del navegador, teclado): no se reconstruye.
+          if (m && modoActual() === 'movil') { recolocarMovil(); return; }
           if (fin) fin();
           paginar(anclaActual());
         }, 250);
-      }).observe(raiz);
-      // El alto de la ventana no siempre cambia el tamaño observado.
-      window.addEventListener('resize', function () {
-        clearTimeout(reloj);
-        reloj = setTimeout(function () {
-          var nueva = window.innerWidth + 'x' + window.innerHeight;
-          if (nueva === medida || !libro) return;
-          medida = nueva;
-          if (fin) fin();
-          paginar(anclaActual());
-        }, 250);
-      });
+      }
+      new ResizeObserver(alCambiar).observe(raiz);
+      window.addEventListener('resize', alCambiar);
     });
 })();

@@ -150,7 +150,8 @@
           }
           function openFoldForHash() {
             if (!d || !location.hash) return;
-            var href = '#' + decodeURIComponent(location.hash.slice(1));
+            var href;
+            try { href = '#' + decodeURIComponent(location.hash.slice(1)); } catch (e) { return; }
             var links = d.querySelectorAll('a');
             for (var i = 0; i < links.length; i++) {
               if (links[i].getAttribute('href') === href) {

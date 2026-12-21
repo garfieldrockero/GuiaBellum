@@ -39,7 +39,7 @@
 ## Fuentes del dossier (tools/fuentes_dossier.py)
 
 - Courier Prime y Caveat: woff2 de Google Fonts (`fonts.gstatic.com`), hoja `https://fonts.googleapis.com/css2?family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Caveat:wght@400;700&display=swap`, solo latin y latin-ext. SIL OFL 1.1 (`OFL.txt`: texto OFL 1.1 con el copyright de cada proyecto).
-- Saira Stencil One y Black Ops One: copiadas de SkinsIracingApp (`google/fonts`, commit `97b86ff6f36da243cc5de16185f9e82eebec2970`) tras comprobar su sha256. SIL OFL 1.1.
+- Saira Stencil One y Black Ops One: copiadas sin modificar de una copia local verificada (origen: `google/fonts`, commit `97b86ff6f36da243cc5de16185f9e82eebec2970`) tras comprobar su sha256. SIL OFL 1.1.
 
 | Fichero | sha256 |
 |---|---|
