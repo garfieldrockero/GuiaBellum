@@ -1,0 +1,44 @@
+/* Estilos propios de la copia local (no vienen del original). */
+.aviso-no-oficial {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  padding: 4px 12px;
+  font-size: 12px;
+  line-height: 1.4;
+  text-align: center;
+  color: #b4b4b4;
+  background: rgba(10, 10, 10, 0.88);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+.aviso-no-oficial a { color: inherit; text-decoration: underline; }
+body { padding-bottom: 28px; }
+
+/* Sin la barra de navegación oficial: el espaciador superior que le dejaba sitio se reduce. */
+.main > .h-50 { height: 2.5rem; }
+:root { --anchor-offset: 40px; }
+
+/* En móvil la rejilla pasa a una columna «1fr», que crece hasta el ancho mínimo de su contenido; la imagen
+   de portada (100% + márgenes, a sangre) la ensanchaba a ~476 px y la página se salía de la pantalla. */
+@media (max-width: 900px) {
+  .post-layout { grid-template-columns: minmax(0, 1fr); }
+  /* Tablas anchas (teclas, glosario): se desplazan dentro de su caja en vez de ensanchar la página. */
+  .post-article table { display: block; max-width: 100%; overflow-x: auto; }
+}
+
+/* Apartado que se está leyendo, resaltado en el índice (assets/js/seccion-activa.js). */
+.guide-toc-list a.toc-activo { color: var(--amber-text); position: relative; }
+.guide-toc-list a.toc-activo::before {
+  content: ""; position: absolute; left: -10px; top: .15em; bottom: .15em;
+  width: 2px; border-radius: 1px; background: var(--amber);
+}
+.guide-toc-list a.toc-activo-padre { color: var(--amber); }
+
+/* La aparición del original depende de main.js; abierta con doble clic (file://) la CSP bloquea el JS
+   y el contenido quedaría invisible. Misma animación, pero en CSS puro: se ve siempre. */
+.reveal, .reveal.vis { opacity: 1; transform: none; animation: aparecer .7s ease-out both; }
+@keyframes aparecer { from { opacity: 0; transform: translateY(32px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .reveal, .reveal.vis { animation: aparecer-suave .25s ease-out both; } }
+@keyframes aparecer-suave { from { opacity: 0; } to { opacity: 1; } }

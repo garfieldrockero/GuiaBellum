@@ -1,0 +1,12 @@
+# Lista blanca: solo se publica la web. Todo lo demás (tools/, work/, _original/, curso/, .claude/…) se queda local.
+/*
+!/.gitignore
+!/.nojekyll
+!/robots.txt
+!/README.md
+!/index.html
+!/assets/
+# three.js aún no lo usa la guía (lo usará el mapa 3D)
+/assets/vendor/
+__pycache__/
+*.part

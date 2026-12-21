@@ -1,0 +1,318 @@
+/* Dossier militar mecanografiado. Viste el modo continuo (sin JS) y el modo libro (html.modo-libro).
+   La geometría del libro (tamaños, giro, posiciones) es de libro.css. */
+
+:root {
+  --fieltro: #2b3022;
+  --fieltro-hondo: #171a12;
+  --manila: #c9ac72;
+  --manila-sombra: #a8895a;
+  --papel: #ece3c9;
+  --papel-claro: #f6f0dc;
+  --tinta: #221e16;
+  --tinta-suave: #4d4533;
+  --sello: #9c1f18;
+  --boli: #17356b;
+  --maquina: 'Courier Prime', 'Courier New', monospace;
+  --estarcido: 'Saira Stencil One', 'Black Ops One', sans-serif;
+  --mano: 'Caveat', cursive;
+  --ruido: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .3 0 0 0 0 .22 0 0 0 0 .1 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --anchor-offset: 16px;
+}
+
+/* ───────── Mesa ───────── */
+html { background: var(--fieltro-hondo); }
+body {
+  background-color: var(--fieltro);
+  background-image: var(--ruido), radial-gradient(ellipse at 50% 20%, #3a402d 0%, var(--fieltro) 45%, var(--fieltro-hondo) 100%);
+  background-blend-mode: normal;
+  background-attachment: scroll, fixed;
+  color: var(--tinta);
+  font-family: var(--maquina);
+  letter-spacing: 0;
+}
+body::after { display: none; }
+.reveal, .reveal.vis { animation: none; opacity: 1; transform: none; }
+
+/* Aviso: tira de cinta de carrocero pegada al borde inferior. */
+.aviso-no-oficial {
+  background: #d8c89a;
+  color: var(--tinta);
+  border-top: 1px dashed #8d7a4c;
+  font-family: var(--maquina);
+  font-size: 12px;
+}
+.aviso-no-oficial a { color: var(--boli); }
+
+/* ───────── Texto (continuo y libro) ───────── */
+:is(.markdown, .pagina-contenido) { color: var(--tinta); font-family: var(--maquina); font-size: 15.5px; font-weight: 400; line-height: 1.55; }
+:is(.markdown, .pagina-contenido) :is(p, li) { color: var(--tinta); font-size: 15.5px; font-weight: 400; line-height: 1.55; }
+:is(.markdown, .pagina-contenido) p { margin: 0 0 .85em; }
+:is(.markdown, .pagina-contenido) li { margin-bottom: .35em; }
+:is(.markdown, .pagina-contenido) :is(ul, ol) { margin: 0 0 .85em; padding-left: 0; list-style: none; }
+:is(.markdown, .pagina-contenido) li > :is(ul, ol) { margin: .35em 0 0; }
+:is(.markdown, .pagina-contenido) ul > li { position: relative; padding-left: 1.4em; }
+:is(.markdown, .pagina-contenido) ul > li::before { content: "–"; position: absolute; left: .1em; top: 0; width: auto; height: auto; background: none; color: var(--tinta); }
+:is(.markdown, .pagina-contenido) ol { counter-reset: md-ol; }
+:is(.markdown, .pagina-contenido) ol > li { counter-increment: md-ol; position: relative; padding-left: 2.3em; }
+:is(.markdown, .pagina-contenido) ol > li::before { content: counter(md-ol) "."; position: absolute; left: 0; top: 0; color: var(--tinta); font: 700 1em/1.55 var(--maquina); letter-spacing: 0; }
+
+:is(.markdown, .pagina-contenido) :is(h2, h3, h4) { color: var(--tinta); font-family: var(--maquina); font-weight: 700; letter-spacing: 0; text-align: left; overflow-wrap: break-word; }
+:is(.markdown, .pagina-contenido) h2 { font-size: 22px; line-height: 1.3; text-transform: uppercase; margin: 0 0 1em; padding: 0 0 8px; border: 0; border-bottom: 5px double var(--tinta); }
+:is(.markdown, .pagina-contenido) h3 { font-size: 17.5px; line-height: 1.35; text-transform: uppercase; margin: 1.4em 0 .7em; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+:is(.markdown, .pagina-contenido) h4 { font-size: 16px; line-height: 1.4; margin: 1.2em 0 .5em; border-bottom: 1px dashed var(--tinta-suave); padding-bottom: 2px; }
+
+/* Continuación de un elemento partido entre dos páginas: sin marca propia. */
+.pagina-contenido li.continuacion::before { content: none !important; }
+
+/* Rotulador fluorescente y enlaces subrayados a rotulador. */
+:is(.markdown, .pagina-contenido) strong { color: var(--tinta); font-weight: 700; background: linear-gradient(transparent 52%, rgba(246, 222, 40, .42) 52%, rgba(246, 222, 40, .42) 92%, transparent 92%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+:is(.markdown, .pagina-contenido) em { color: var(--tinta); }
+:is(.markdown, .pagina-contenido) a,
+.post-back a {
+  color: var(--boli);
+  text-decoration: underline;
+  text-decoration-color: rgba(214, 96, 24, .55);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 2px;
+}
+:is(.markdown, .pagina-contenido) a:hover { color: var(--boli); background: rgba(246, 222, 40, .45); }
+a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--sello); outline-offset: 2px; }
+:is(.markdown, .pagina-contenido) sup, :is(.markdown, .pagina-contenido) sub { color: var(--tinta); }
+:is(.markdown, .pagina-contenido) code { color: var(--tinta); background: rgba(34, 30, 22, .08); border: 1px solid rgba(34, 30, 22, .3); font-family: var(--maquina); }
+
+/* El descargo es una nota grapada. */
+:is(.markdown, .pagina-contenido) #disclaimer + p {
+  position: relative;
+  background: #f1dc7e;
+  padding: 20px 18px 14px;
+  box-shadow: 1px 3px 8px rgba(40, 30, 10, .28);
+}
+:is(.markdown, .pagina-contenido) #disclaimer + p::before { content: ""; position: absolute; top: 7px; left: 14px; width: 26px; height: 4px; border-radius: 1px; background: linear-gradient(#e6e6e2, #77776f); transform: rotate(-8deg); }
+
+/* ───────── Tablas: formularios ───────── */
+:is(.markdown, .pagina-contenido) table { border-collapse: collapse; width: 100%; margin: .4em 0 1.1em; font-size: 13px; line-height: 1.4; border: 2px solid var(--tinta); background: rgba(255, 253, 240, .5); }
+:is(.markdown, .pagina-contenido) thead { border-bottom: 2px solid var(--tinta); }
+:is(.markdown, .pagina-contenido) :is(th, td) { color: var(--tinta); border: 1px solid rgba(34, 30, 22, .55); padding: 5px 8px; vertical-align: top; font-weight: 400; overflow-wrap: break-word; }
+:is(.markdown, .pagina-contenido) th { background: #d5c79e; font: 700 12.5px/1.35 var(--maquina); letter-spacing: 0; text-transform: uppercase; }
+:is(.markdown, .pagina-contenido) tr:hover td { background: rgba(246, 222, 40, .16); }
+:is(.markdown, .pagina-contenido) tr:last-child td { border-bottom: 1px solid rgba(34, 30, 22, .55); }
+/* Los iconos de rol son blancos sobre transparente: necesitan una casilla oscura. */
+:is(.markdown, .pagina-contenido) td img { display: block; margin: 0 auto; max-width: 48px; height: auto; border: 0; padding: 4px; background: #2e3124; }
+
+/* Dentro de las tablas la celda ya destaca: sin rotulador, y en letra estrecha para que no se partan los cargos. */
+:is(.markdown, .pagina-contenido) :is(th, td) strong { background: none; }
+:is(.markdown, .pagina-contenido) td:first-child strong { font: 700 14px/1.25 'Barlow Condensed', var(--maquina); }
+
+/* ───────── Fotografías pegadas ───────── */
+:is(.markdown, .pagina-contenido) p:has(> img:only-child) { position: relative; width: fit-content; max-width: 100%; margin: 14px auto 18px; padding: 9px 9px 26px; background: var(--papel-claro); box-shadow: 1px 4px 10px rgba(30, 22, 6, .35); transform: rotate(-.7deg); }
+:is(.markdown, .pagina-contenido) p:has(> img:only-child):nth-of-type(even) { transform: rotate(.8deg); }
+:is(.markdown, .pagina-contenido) p > img:only-child { display: block; margin: 0 auto; border: 0; }
+/* Cinta adhesiva arriba y pie mecanografiado debajo. */
+:is(.markdown, .pagina-contenido) p:has(> img:only-child)::before { content: ""; position: absolute; top: -9px; left: 50%; width: 88px; height: 21px; margin-left: -44px; background: rgba(214, 194, 140, .78); box-shadow: 0 1px 2px rgba(0, 0, 0, .18); transform: rotate(-3deg); }
+:is(.markdown, .pagina-contenido) p:has(> img:only-child)::after { content: "Fotografía adjunta"; position: absolute; left: 9px; right: 9px; bottom: 5px; font: italic 400 12px/1.3 var(--maquina); color: var(--tinta-suave); white-space: nowrap; overflow: hidden; }
+
+/* ───────── Índice ───────── */
+.guide-toc, .guide-toc[open] { background: var(--ruido), var(--papel); border: 0; box-shadow: 2px 6px 18px rgba(0, 0, 0, .45); color: var(--tinta); }
+.guide-toc-summary { color: var(--tinta); font: 400 22px/1.2 var(--estarcido); letter-spacing: 1px; border-bottom: 3px double var(--tinta); }
+.guide-toc .guide-toc-list a { color: var(--tinta); font-family: var(--maquina); font-size: 13px; font-weight: 400; letter-spacing: 0; line-height: 1.4; }
+.guide-toc .guide-toc-list > li > a { font-weight: 700; font-size: 13.5px; }
+.guide-toc .guide-toc-list a:hover { background: rgba(246, 222, 40, .45); }
+.guide-toc :is(.guide-toc-sub, .guide-toc-sub2) { border-left: 1px dashed var(--tinta-suave); }
+.guide-toc .guide-toc-fold > summary { color: var(--sello); }
+.guide-toc-list a.toc-activo { color: var(--sello) !important; background: rgba(246, 222, 40, .5); }
+.guide-toc-list a.toc-activo::before { background: var(--sello); }
+.guide-toc, .guide-toc-list { scrollbar-color: var(--manila-sombra) transparent; }
+
+/* ───────── Modo continuo (sin JS): hojas una tras otra ───────── */
+html:not(.modo-libro) .guide-toc { overflow: auto; padding-top: 34px; }
+html:not(.modo-libro) .guide-toc::before { content: ""; position: absolute; top: -4px; right: 22px; width: 13px; height: 42px; border: 3px solid #8d8f8a; border-radius: 9px; }
+
+html:not(.modo-libro) .post-article {
+  --canto: clamp(18px, 4vw, 56px);
+  background: var(--ruido), var(--papel);
+  border: 0;
+  padding: 0 var(--canto) 56px;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .25), 4px 10px 30px rgba(0, 0, 0, .5);
+}
+html:not(.modo-libro) .markdown { max-width: 74ch; margin: 0 auto; padding-top: 32px; }
+/* Cada capítulo empieza en una hoja nueva: el hueco deja ver la mesa. */
+html:not(.modo-libro) .markdown h2 { position: relative; margin-top: 108px; }
+html:not(.modo-libro) .markdown h2::before {
+  content: "";
+  position: absolute;
+  bottom: calc(100% + 30px);
+  height: 30px;
+  left: calc(50% - 50cqw - var(--canto));
+  width: calc(100cqw + 2 * var(--canto));
+  background: var(--ruido), var(--fieltro-hondo);
+  box-shadow: inset 0 7px 9px -4px rgba(0, 0, 0, .7), inset 0 -5px 7px -4px rgba(0, 0, 0, .55);
+}
+html:not(.modo-libro) .post-article { container-type: inline-size; }
+html:not(.modo-libro) .post-back { border-top: 3px double var(--tinta); }
+
+/* Cabecera del artículo como tapa de carpeta. */
+html:not(.modo-libro) .post-article > :is(.post-meta, .post-title, .post-lede, .post-hero) {
+  margin: 0 calc(-1 * var(--canto));
+  width: auto;
+  max-width: none;
+  background: var(--ruido), var(--manila);
+}
+html:not(.modo-libro) .post-article > .post-meta { padding: 34px var(--canto) 0; }
+html:not(.modo-libro) .post-article > .post-title { padding: 30px var(--canto) 22px; }
+html:not(.modo-libro) .post-article > .post-lede { padding: 0 var(--canto) 30px; }
+html:not(.modo-libro) .post-article > .post-hero { display: block; width: calc(100% + 2 * var(--canto)); padding: 0 var(--canto) 34px; border: 0; }
+
+/* ───────── Elementos de portada (continuo y libro) ───────── */
+.post-meta { color: var(--tinta); font: 400 12.5px/1.6 var(--maquina); letter-spacing: 0; text-transform: none; }
+.post-meta-sep { color: var(--tinta-suave); }
+.post-tag { color: var(--tinta); border: 1px solid var(--tinta); letter-spacing: 0; }
+.post-title, .pagina-contenido .post-title { border: 0; padding-bottom: 0; color: var(--tinta); font: 400 clamp(34px, 5vw, 58px)/1.08 var(--estarcido); text-transform: uppercase; letter-spacing: 1px; overflow-wrap: break-word; }
+.post-lede { color: var(--tinta); font: 400 15px/1.55 var(--maquina); }
+.post-hero { border: 0; filter: sepia(.25) contrast(1.02); }
+.post-back a { font: 700 14px/1.4 var(--maquina); letter-spacing: 0; text-transform: none; color: var(--boli); }
+
+/* ───────── Modo libro ───────── */
+.libro { --pagina-margen: 50px; color: var(--tinta); }
+
+.modo-libro .pagina {
+  padding: var(--pagina-margen);
+  background-color: var(--papel);
+  background-image: var(--ruido), radial-gradient(ellipse at 45% 40%, rgba(255, 252, 236, .7), rgba(255, 252, 236, 0) 60%), linear-gradient(105deg, #ede4ca, #e6dbbb);
+  clip-path: polygon(0 1px, 22% 0, 51% 2px, 78% 0, 100% 1px, calc(100% - 1px) 34%, 100% 66%, calc(100% - 2px) 100%, 70% calc(100% - 1px), 38% 100%, 12% calc(100% - 2px), 1px 100%, 0 61%, 2px 29%);
+}
+/* Agujeros de archivador junto al lomo y sombra de curvatura. */
+.modo-libro .pagina::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 16px 50%, var(--fieltro-hondo) 0 6px, rgba(60, 45, 20, .35) 6.5px 7.5px, transparent 8px) 0 0 / 34px 33.34% repeat-y,
+    linear-gradient(90deg, rgba(50, 35, 10, .28), transparent);
+}
+.modo-libro .cara.reverso .pagina::after { left: auto; right: 0; transform: scaleX(-1); }
+.libro[data-vista="simple"] .pagina::after { left: 0; right: auto; transform: none; width: 14px; background: linear-gradient(90deg, rgba(50, 35, 10, .3), transparent); }
+html.modo-libro .libro .pagina:focus-visible { outline: 1px dashed rgba(34, 30, 22, .5); outline-offset: -4px; }
+
+/* Cabecera de formulario en el margen superior. */
+.modo-libro .pagina:not(.portada, .contraportada)::before {
+  content: "Expediente BLM-0021 · " attr(data-capitulo);
+  position: absolute;
+  top: calc(var(--pagina-margen) * .3);
+  left: var(--pagina-margen);
+  right: var(--pagina-margen);
+  padding-bottom: 3px;
+  border-bottom: 1px solid rgba(34, 30, 22, .45);
+  font: 400 11px/1.3 var(--maquina);
+  text-transform: uppercase;
+  color: var(--tinta-suave);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.libro .pagina .pagina-pie { font-family: var(--mano); color: var(--boli); text-align: right; padding-top: 4px; }
+.libro .cara.reverso .pagina .pagina-pie { text-align: left; }
+.pagina-numero { font: 700 22px/1 var(--mano); }
+
+.modo-libro .pagina.indice::before { content: "Expediente BLM-0021 · Índice"; }
+/* La primera columna (cargos, siglas) no parte palabras cuando hay sitio. */
+@media (min-width: 701px) {
+  .libro .pagina .pagina-contenido table td:first-child { overflow-wrap: break-word; }
+}
+
+/* Capítulo nuevo: estampado de tinta en la cabecera. */
+.modo-libro .pagina.inicio-capitulo .pagina-contenido h2 { font-size: 23px; color: var(--tinta); }
+.modo-libro .pagina.inicio-capitulo .pagina-contenido h2::before { content: "Nuevo apartado"; display: table; margin: 4px 6px 10px auto; padding: 1px 10px; border: 2px solid var(--sello); color: var(--sello); font: 400 14px/1.4 var(--estarcido); letter-spacing: 1px; transform: rotate(-3deg); opacity: .9; }
+
+/* Portada: carpeta manila. */
+.modo-libro .pagina.portada, .modo-libro .pagina.contraportada {
+  background-color: var(--manila);
+  background-image: var(--ruido), linear-gradient(90deg, rgba(60, 40, 10, .35), transparent 7%, transparent 92%, rgba(60, 40, 10, .18)), linear-gradient(#cfb37a, #bd9d63);
+  clip-path: none;
+}
+.modo-libro .pagina.portada:not([data-pagina="1"])::after, .modo-libro .pagina.contraportada::after { display: none; }
+.modo-libro .pagina.portada::before {
+  content: "Expediente n.º BLM-0021";
+  position: absolute;
+  top: 18px;
+  right: var(--pagina-margen);
+  padding: 4px 14px;
+  background: var(--papel-claro);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+  font: 700 13px/1.4 var(--maquina);
+  color: var(--tinta);
+}
+.portada .pagina-contenido .post-title { margin: 8px 0 18px; font-size: clamp(32px, calc(var(--pagina-ancho, 500px) * .085), 52px); }
+.portada .post-lede { background: var(--papel-claro); padding: 12px 14px; margin: 0 0 16px; box-shadow: 1px 3px 8px rgba(30, 22, 6, .3); transform: rotate(-.6deg); font-size: 13.5px; }
+/* Sin «.portada»: libro.js mide estos bloques antes de saber en qué página caen. */
+.libro .pagina-contenido img.post-hero { display: block; margin: 6px auto 14px; padding: 7px; background: var(--papel-claro); box-shadow: 1px 4px 10px rgba(30, 22, 6, .4); transform: rotate(1deg); max-height: calc(var(--pagina-alto) * .26); }
+.portada .pagina-contenido p:not(.post-lede) { margin-bottom: .2em; }
+.portada .pagina-contenido strong { background: none; }
+.portada .pagina-pie { display: none; }
+/* Sello rojo. */
+.modo-libro .pagina.portada[data-pagina="1"]::after,
+html:not(.modo-libro) .post-title::after {
+  content: "Confidencial";
+  display: table;
+  margin: 14px 6px 0 auto;
+  padding: 3px 14px;
+  border: 4px double var(--sello);
+  border-radius: 4px;
+  color: var(--sello);
+  font: 400 26px/1.3 var(--estarcido);
+  letter-spacing: 2px;
+  transform: rotate(-9deg);
+  opacity: .88;
+}
+
+/* En el libro el sello va fuera del flujo: no altera la paginación. */
+.modo-libro .pagina.portada[data-pagina="1"]::after { position: absolute; inset: auto calc(var(--pagina-margen) + 4px) 14px auto; width: auto; margin: 0; background: none; transform: rotate(-9deg); }
+
+/* Índice dentro del libro. */
+.pagina .indice-titulo { font: 400 26px/1.2 var(--estarcido); text-transform: uppercase; letter-spacing: 1px; border-bottom: 3px double var(--tinta); padding-bottom: 6px; margin: 0 0 12px; }
+.pagina .pagina-contenido ol.indice-lista { counter-reset: none; margin: 0; padding: 0; }
+.pagina .pagina-contenido ol.indice-lista > li { display: flex; align-items: baseline; gap: 6px; margin: 0; padding: 0; font-size: 13px; line-height: 1.6; counter-increment: none; }
+.pagina .pagina-contenido ol.indice-lista > li::before { content: none; }
+.pagina .pagina-contenido ol.indice-lista > li.nivel-1 { font-weight: 700; margin-top: 4px; }
+.pagina .pagina-contenido ol.indice-lista > li.nivel-2 { padding-left: 16px; }
+.pagina .pagina-contenido ol.indice-lista > li.nivel-3 { padding-left: 32px; font-size: 12px; }
+.pagina .pagina-contenido ol.indice-lista a { min-width: 0; text-decoration: none; color: var(--tinta); }
+.pagina .pagina-contenido ol.indice-lista a:hover { background: rgba(246, 222, 40, .45); }
+.indice-num { margin-left: auto; font: 700 17px/1 var(--mano); color: var(--boli); }
+
+/* Separadores: pestañas de cartulina. */
+.libro-separadores .separador { background: var(--manila); color: var(--tinta); font: 700 13px/1 var(--maquina); text-decoration: none; border: 1px solid rgba(40, 28, 6, .4); border-radius: 0 7px 7px 0; box-shadow: 2px 2px 5px rgba(0, 0, 0, .35); }
+.libro-separadores .separador:nth-child(4n+2) { background: #a9b58a; }
+.libro-separadores .separador:nth-child(4n+3) { background: #d9a48c; }
+.libro-separadores .separador:nth-child(4n) { background: #a8bcc0; }
+.libro-separadores .separador:hover, .libro-separadores .separador[aria-current] { background: var(--papel-claro); }
+
+.libro-controles { color: var(--papel); font-family: var(--maquina); }
+.libro-controles button { background: var(--manila); color: var(--tinta); border: 1px solid #5c4a26; border-radius: 3px; box-shadow: 0 2px 0 #5c4a26; font: 700 14px/1.2 var(--maquina); padding: 8px 14px; cursor: pointer; }
+.libro-controles button:hover { background: var(--papel-claro); }
+.libro-controles button:disabled { opacity: .45; cursor: default; }
+.libro-indicador { font-size: 13px; }
+
+/* ───────── Pantallas estrechas ───────── */
+@media (max-width: 700px) {
+  .libro { --pagina-margen: 22px; }
+  :is(.markdown, .pagina-contenido), :is(.markdown, .pagina-contenido) :is(p, li) { font-size: 14px; line-height: 1.48; }
+  :is(.markdown, .pagina-contenido) table { font-size: 12px; }
+  :is(.markdown, .pagina-contenido) :is(th, td) { padding: 4px 5px; overflow-wrap: anywhere; }
+  :is(.markdown, .pagina-contenido) th { font-size: 11px; }
+  :is(.markdown, .pagina-contenido) h2 { font-size: 19px; }
+  :is(.markdown, .pagina-contenido) h3 { font-size: 16px; }
+  .modo-libro .pagina:not(.portada, .contraportada)::before { font-size: 9.5px; top: 5px; }
+  .modo-libro .pagina.portada::before { top: 6px; font-size: 11px; }
+  .modo-libro .pagina.portada[data-pagina="1"]::after { bottom: 13px; right: 18px; font-size: 18px; padding: 1px 8px; }
+  .portada .post-meta { margin-top: 14px; flex-direction: column; align-items: flex-start; gap: 4px; }
+  .portada .post-meta-sep { display: none; }
+  .libro .pagina-contenido img.post-hero { max-height: calc(var(--pagina-alto) * .18); }
+}
+
+@media print {
+  body, .post-article { background: #fff !important; box-shadow: none !important; }
+}

@@ -1,0 +1,164 @@
+/* Geometría del libro a doble página (worker libro). El aspecto lo pone dossier.css. */
+
+html.modo-libro .main { display: none; }
+html.modo-libro { scroll-padding-top: 0; }
+
+.libro {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 8px 0 12px;
+  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+.libro .libro-escena {
+  position: relative;
+  width: calc(var(--pagina-ancho) * 2);
+  height: var(--pagina-alto);
+  margin: 0 auto;
+  perspective: 2600px;
+  touch-action: pan-y pinch-zoom;
+}
+.libro[data-vista="simple"] .libro-escena { width: var(--pagina-ancho); }
+
+.libro .hoja {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: var(--pagina-ancho);
+  height: var(--pagina-alto);
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  transform: rotateY(0deg);
+}
+.libro[data-vista="simple"] .hoja { left: 0; }
+.libro .hoja.pasada { transform: rotateY(-180deg); }
+.libro .hoja[hidden] { display: none; }
+.libro[data-vista="simple"] .hoja.pasada:not(.girando) { visibility: hidden; }
+
+.libro .cara {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+}
+.libro .cara.reverso { transform: rotateY(180deg); }
+
+.libro .pagina {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: var(--pagina-margen, 32px);
+}
+.libro .pagina:focus { outline: none; }
+.libro .pagina:focus-visible { outline: 2px solid currentColor; outline-offset: -6px; }
+/* Papel de reserva por si dossier.css no pinta la hoja. */
+:where(.libro .pagina) { background-color: #efe6cf; }
+
+.libro .pagina-contenido {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flow-root;
+  overflow: hidden;
+  overflow-wrap: break-word;
+}
+.libro .pagina-contenido.desborda { overflow: auto; overscroll-behavior: contain; }
+.libro .pagina-pie { flex: none; text-align: center; }
+
+/* Sonda de medida: la página crece con su contenido. */
+.libro .pagina.midiendo .pagina-contenido { flex: none; overflow: visible; }
+
+.libro .pagina-contenido img {
+  max-width: 100%;
+  max-height: calc(var(--pagina-alto) * .5);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+.libro .pagina.portada .pagina-contenido img { max-height: calc(var(--pagina-alto) * .32); }
+
+.libro .pagina-contenido table {
+  display: table;
+  width: 100%;
+  max-width: 100%;
+  overflow: visible;
+}
+.libro .pagina-contenido :is(th, td) { overflow-wrap: anywhere; }
+.libro .pagina-contenido pre { white-space: pre-wrap; }
+.libro .pagina-contenido li.continuacion { list-style-type: none; }
+.libro .reveal { animation: none; }
+
+.libro .indice-lista { list-style: none; margin: 0; padding: 0; }
+.libro .indice-lista li { display: flex; gap: .5em; align-items: baseline; margin: 0; padding: 1px 0; }
+.libro .indice-lista a { flex: 1; }
+.libro .indice-lista .nivel-2 { padding-left: 1.2em; font-size: .92em; }
+.libro .indice-lista .nivel-3 { padding-left: 2.4em; font-size: .85em; }
+
+/* Separadores: columna junto al borde derecho (doble) o fila desplazable (simple). */
+.libro .libro-separadores { display: flex; }
+.libro[data-vista="doble"] .libro-separadores {
+  position: absolute;
+  top: 16px;
+  left: calc(50% + var(--pagina-ancho));
+  height: calc(var(--pagina-alto) - 16px);
+  flex-direction: column;
+  gap: 2px;
+}
+.libro[data-vista="doble"] .separador { flex: 0 1 30px; min-height: 0; overflow: hidden; }
+.libro[data-vista="simple"] .libro-separadores {
+  width: var(--pagina-ancho);
+  margin: 0 auto;
+  overflow-x: auto;
+  gap: 2px;
+}
+.libro .separador {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 34px;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.libro[data-vista="simple"] .separador { flex: none; height: 30px; }
+
+.libro .libro-controles {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  align-items: center;
+  margin-top: 10px;
+}
+.libro .libro-controles button { min-width: 44px; min-height: 40px; cursor: pointer; }
+.libro .libro-controles button:disabled { opacity: .4; cursor: default; }
+.libro .libro-indicador { min-width: 11em; text-align: center; }
+
+/* Giro de hoja: sombra que se mueve y leve curvatura sobre cada cara. */
+.libro .hoja.girando { transition: transform var(--giro, 700ms) cubic-bezier(.45, .05, .3, 1); z-index: 10000 !important; }
+.libro .hoja.girando .cara::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(90deg, rgba(40, 25, 10, .38), rgba(40, 25, 10, 0) 24%, rgba(255, 250, 235, .22) 55%, rgba(40, 25, 10, .3));
+  animation: libro-sombra var(--giro, 700ms) ease-in-out;
+}
+.libro .hoja.girando .cara.reverso::after { transform: scaleX(-1); }
+@keyframes libro-sombra { 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .libro .hoja.girando { transition: none; }
+  .libro .hoja.girando .cara::after { content: none; }
+  .libro .libro-escena.fundido { animation: libro-fundido .15s ease-out; }
+}
+@keyframes libro-fundido { from { opacity: .3; } }
+
+@media print {
+  .libro .libro-controles, .libro .libro-separadores { display: none; }
+}
