@@ -281,7 +281,14 @@
     antes.setAttribute('aria-label', 'Página anterior');
     despues.setAttribute('aria-label', 'Página siguiente');
     indicador.setAttribute('aria-live', 'polite');
-    controles.append(antes, indicador, despues);
+    var lupa = crear('button', 'abre-buscador', 'Buscar');   // lo atiende buscador.js
+    lupa.type = 'button';
+    if (fino.matches) {
+      var pista = crear('kbd', '', '/');
+      pista.setAttribute('aria-hidden', 'true');
+      lupa.appendChild(pista);
+    }
+    controles.append(antes, indicador, despues, lupa);
     antes.addEventListener('click', function () { paso(-1); });
     despues.addEventListener('click', function () { paso(1); });
     if (doble) libro.append(escena, nav, controles);
@@ -935,6 +942,34 @@
     if (libro) irId(idDeHash(location.hash));
   });
 
+  /* El buscador pide ir a un nodo de texto del libro. */
+  document.addEventListener('guia:ir', function (e) {
+    var nodo = e.detail;
+    if (!libro || !nodo || !libro.contains(nodo)) return;
+    var el = nodo.nodeType === 1 ? nodo : nodo.parentElement;
+    var pag = el.closest('.pagina[data-pagina]');
+    if (!pag) return;
+    e.preventDefault();
+    var n = Number(pag.dataset.pagina) - 1;
+    if (m) {
+      m.limpiarBusqueda();   // el filtro del glosario puede tener la fila escondida
+      irCapitulo(n, { nodo: el, top: 90 });
+      var ancha = el.closest('.movil-tabla');
+      if (ancha) ancha.scrollLeft += el.getBoundingClientRect().left - ancha.getBoundingClientRect().left - 8;
+      return;
+    }
+    irVista(vistaDe(n), { pagina: n });
+    var c = pag.querySelector('.pagina-contenido.desborda');
+    if (c) c.scrollTop = altura(el) - altura(c) - 40;
+  });
+
+  /* Distancia al borde superior sin contar transformaciones (la hoja puede estar girando). */
+  function altura(el) {
+    var y = 0;
+    for (; el && !el.classList.contains('hoja'); el = el.offsetParent) y += el.offsetTop;
+    return y;
+  }
+
   /* ---------- Modo móvil: un capítulo cada vez, como una hoja larga con scroll normal ---------- */
 
   var m = null;              // {hojas, barra, rotulo, relleno, nav, velo, cajon, abridor, sitio}
@@ -1063,7 +1098,9 @@
     var despues = boton('movil-siguiente', '→', 'Capítulo siguiente', function () { paso(1); });
     abrir.setAttribute('aria-haspopup', 'dialog');
     abrir.setAttribute('aria-expanded', 'false');
-    nav.append(antes, abrir, despues);
+    var lupa = crear('button', 'abre-buscador', 'Buscar');   // lo atiende buscador.js
+    lupa.type = 'button';
+    nav.append(antes, abrir, lupa, despues);
     m.barra = barra; m.rotulo = rotulo; m.medidor = medidor; m.relleno = relleno;
     m.nav = nav; m.abridor = abrir;
 
