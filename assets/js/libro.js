@@ -16,7 +16,14 @@
   var actual = 0;            // vista doble: hojas pasadas; simple: índice de página
   var deshacer = [];         // acciones para devolver el artículo a su estado original
   var movidos = new Set();
-  var fin = null;            // cierra la animación en curso
+  var fin = null;            // móvil: cierra el paso de hoja en curso
+  var vuelos = new Map();    // libro: hojas en el aire, índice -> vuelo
+  var saltadas = new Set();  // libro: hojas intermedias de un salto largo, escondidas mientras dura
+  var bucle = 0;             // rAF que ordena las hojas en el aire
+  var arrastre = null;       // gesto de puntero en curso sobre la escena
+  var tragarClic = false;    // el clic que sigue a un arrastre no cuenta
+  var porEnfocar = null;     // página que recibe el foco cuando aterrice la hoja
+  var fino = window.matchMedia('(pointer: fine)');
   var destino = '';          // último id abierto por enlace o URL
 
   function crear(tag, clase, texto) {
@@ -44,6 +51,10 @@
   }
 
   function restaurar() {
+    cancelAnimationFrame(bucle);
+    vuelos.forEach(function (v) { v.anims.forEach(function (a) { a.cancel(); }); });
+    vuelos.clear(); saltadas.clear();
+    bucle = 0; arrastre = null; porEnfocar = null;
     for (var i = deshacer.length - 1; i >= 0; i--) deshacer[i]();
     deshacer = [];
     movidos = new Set();
@@ -282,7 +293,7 @@
 
     // Tamaño de página: que el libro entero quepa en la ventana.
     var arriba = libro.getBoundingClientRect().top;
-    var reserva = doble ? 96 : 144;
+    var reserva = doble ? 104 : 164;   // controles, márgenes y aviso inferior
     alto = Math.round(Math.max(420, Math.min(1100, window.innerHeight - arriba - reserva)));
     var disponible = raiz.clientWidth;
     ancho = Math.round(doble
@@ -446,11 +457,15 @@
       anverso.appendChild(paginas[h * porHoja].el);
       if (doble && paginas[h * 2 + 1]) reverso.appendChild(paginas[h * 2 + 1].el);
       else reverso.appendChild(crear('div', 'pagina'));
+      anverso.appendChild(crear('div', 'hoja-sombra'));
+      reverso.appendChild(crear('div', 'hoja-sombra'));
       hoja.append(anverso, reverso);
       hojas.push(hoja);
       escena.appendChild(hoja);
     }
     montaje.remove();
+    if (fino.matches) escena.append(crear('div', 'libro-esquina der'), crear('div', 'libro-esquina izq'));
+    gestosLibro();
 
     var enlaces = libro.querySelectorAll('.indice-lista a');
     Array.prototype.forEach.call(enlaces, function (a) {
@@ -475,17 +490,293 @@
     return lista.filter(function (n) { return n >= 0 && n < paginas.length; });
   }
 
-  /* Deja las hojas en su sitio para la vista k y esconde las lejanas. */
+  /* ---------- Hojas: reposo y vuelo ----------
+     Posición de una hoja: a = 0 (a la derecha) … 1 (pasada, a la izquierda). Solo se animan transform y opacity. */
+
+  var MUELLE = 6.5;          // rigidez del muelle con amortiguación crítica (sin rebote en el lomo)
+
+  function acotar(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+  /* Fracción recorrida en el instante t (0…1) saliendo con velocidad v0. */
+  function muelle(t, v0) {
+    function f(x) { return 1 - (1 + (MUELLE - v0) * x) * Math.exp(-MUELLE * x); }
+    return f(t) / f(1);
+  }
+
+  /* Muestrea el muelle para que el navegador lo anime solo, sin JavaScript por fotograma. */
+  function fotogramas(a0, a1, v0, estilo) {
+    var lista = [];
+    for (var n = 0; n <= 24; n++) {
+      var f = estilo(a0 + (a1 - a0) * muelle(n / 24, v0));
+      f.offset = n / 24;
+      lista.push(f);
+    }
+    return lista;
+  }
+
+  /* Dónde se ve el borde de una hoja girada, medido desde el lomo. `fuga` es la distancia del lomo al punto
+     de fuga (libro.css): cero a doble página, media hoja cuando el lomo está en el canto. */
+  function borde(w, angulo, perspectiva, fuga) {
+    return fuga + (w * Math.cos(angulo) - fuga) * perspectiva / (perspectiva - w * Math.sin(angulo));
+  }
+
+  function proyectada(x, angulo, fuerza) {
+    var s = Math.sin(angulo);
+    return { transform: 'translate3d(' + x.toFixed(1) + 'px,0,0) scaleX(' + ((x < 0 ? -1 : 1) * Math.max(0.02, s)).toFixed(3) + ')',
+             opacity: acotar(s * fuerza, 0, 1) };
+  }
+
+  function estilosDeHoja(peso) {
+    return [
+      function (a) { return { transform: 'rotateY(' + (-180 * a).toFixed(2) + 'deg)' }; },
+      function (a) { return { opacity: acotar(Math.sin(Math.PI * a) * peso, 0, 1) }; },
+      function (a) { return proyectada(borde(ancho, Math.PI * a, 2600, doble ? 0 : ancho / 2), Math.PI * a, peso); }
+    ];
+  }
+
+  function nuevoVuelo(i) {
+    var h = hojas[i];
+    var proyeccion = crear('div', 'libro-proyeccion');
+    escena.appendChild(proyeccion);
+    h.hidden = false;
+    h.classList.add('girando');
+    var v = { i: i, hoja: h, proyeccion: proyeccion, sombras: h.querySelectorAll('.hoja-sombra'),
+              estilos: estilosDeHoja(i === 0 ? 1.35 : 0.9), a: h.classList.contains('pasada') ? 1 : 0,
+              meta: 0, anims: [], lado: null };
+    vuelos.set(i, v);
+    return v;
+  }
+
+  function posicion(v) {
+    if (!v.anims.length) return v.a;
+    var t = acotar(((v.anims[0].currentTime || 0) - v.retardo) / v.dur, 0, 1);
+    return v.desde + (v.meta - v.desde) * muelle(t, v.v0);
+  }
+
+  /* La que está a la derecha tapa a las de número mayor; a la izquierda, al revés. */
+  function ordenar(v, a) {
+    // Con una sola hoja en el aire no hay a quién tapar: cambiar el z-index solo obligaría a repintar.
+    if (vuelos.size < 2 && v.lado !== null) return;
+    var lado = a < 0.5 ? 0 : 1;
+    if (lado === v.lado) return;
+    v.lado = lado;
+    v.hoja.style.zIndex = 10000 + (lado ? v.i : hojas.length - v.i);
+  }
+
+  function vigilar() {
+    bucle = 0;
+    var vivos = false;
+    vuelos.forEach(function (v) {
+      if (!v.anims.length) return;
+      vivos = true;
+      ordenar(v, posicion(v));
+    });
+    if (vivos) bucle = requestAnimationFrame(vigilar);
+  }
+
+  /* Sigue a la mano: escribe la posición directamente. */
+  function colocar(v, a) {
+    v.a = a;
+    var partes = v.estilos.map(function (f) { return f(a); });
+    v.hoja.style.transform = partes[0].transform;
+    Array.prototype.forEach.call(v.sombras, function (s) { s.style.opacity = partes[1].opacity; });
+    v.proyeccion.style.transform = partes[2].transform;
+    v.proyeccion.style.opacity = partes[2].opacity;
+    ordenar(v, a);
+  }
+
+  /* Lleva la hoja i a `meta` desde donde esté (en reposo, en la mano o en pleno vuelo). */
+  function lanzar(i, meta, o) {
+    var v = vuelos.get(i) || nuevoVuelo(i);
+    var a = posicion(v);
+    v.anims.forEach(function (x) { x.cancel(); });
+    var falta = Math.abs(meta - a);
+    var lleno = o.dur || (i === 0 ? 860 : 640);
+    v.desde = a;
+    v.meta = meta;
+    v.retardo = o.retardo || 0;
+    v.dur = o.proporcional ? Math.round(150 + (lleno - 150) * falta) : lleno;
+    // Velocidad de la mano, en recorridos por duración; nunca más de lo que el muelle absorbe sin rebotar.
+    v.v0 = falta > 0.01 ? acotar((o.velocidad || 0) * (meta > a ? 1 : -1) * v.dur / falta, 0, MUELLE) : 0;
+    v.a = a;
+    v.hoja.classList.toggle('pasada', meta === 1);
+    var tiempo = { duration: v.dur, delay: v.retardo, fill: 'both' };
+    var objetivos = [[v.hoja, 0], [v.proyeccion, 2]];
+    Array.prototype.forEach.call(v.sombras, function (s) { objetivos.push([s, 1]); });
+    v.anims = objetivos.map(function (par) {
+      return par[0].animate(fotogramas(a, meta, v.v0, v.estilos[par[1]]), tiempo);
+    });
+    v.hoja.style.transform = v.proyeccion.style.transform = v.proyeccion.style.opacity = '';
+    Array.prototype.forEach.call(v.sombras, function (s) { s.style.opacity = ''; });
+    ordenar(v, a);
+    var principal = v.anims[0];
+    principal.onfinish = function () { if (vuelos.get(i) === v && v.anims[0] === principal) aterrizar(v); };
+    if (!bucle) bucle = requestAnimationFrame(vigilar);
+  }
+
+  function retirar(v) {
+    vuelos.delete(v.i);
+    v.hoja.classList.toggle('pasada', v.i < actual);
+    v.anims.forEach(function (x) { x.cancel(); });
+    v.anims = [];
+    v.hoja.style.transform = '';
+    Array.prototype.forEach.call(v.sombras, function (s) { s.style.opacity = ''; });
+    v.hoja.classList.remove('girando');
+    v.proyeccion.remove();
+    if (!vuelos.size) saltadas.clear();
+  }
+
+  function aterrizar(v) {
+    retirar(v);
+    asentar(actual);
+  }
+
+  /* Termina de golpe todo lo que esté en marcha (antes de repaginar). */
+  function rematar() {
+    arrastre = null;
+    if (fin) fin();
+    if (!vuelos.size) return;
+    Array.from(vuelos.values()).forEach(retirar);
+    asentar(actual);
+  }
+
+  /* Deja en su sitio las hojas que no vuelan para la vista k y esconde las lejanas. */
   function asentar(k) {
+    var bajo = k, alto = k;
+    vuelos.forEach(function (v, i) { bajo = Math.min(bajo, i); alto = Math.max(alto, i); });
+    saltadas.delete(k - 1);
+    saltadas.delete(k);
     hojas.forEach(function (h, i) {
+      if (vuelos.has(i)) { h.hidden = false; return; }
       var pasada = i < k;
       h.classList.toggle('pasada', pasada);
       h.classList.remove('girando');
-      h.hidden = i < k - 2 || i > k + 1;
+      // En pleno giro solo se enseña lo que hay justo debajo: lo demás espera, para no repintar al arrancar.
+      if (saltadas.has(i) || i < bajo - 2 || i > alto + 1) h.hidden = true;
+      else if (!vuelos.size || (i >= bajo - 1 && i <= alto)) h.hidden = false;
       h.style.zIndex = pasada ? i + 1 : hojas.length - i;
     });
+    if (vuelos.size) return;
     var ver = visibles(k);
     paginas.forEach(function (p, n) { p.el.inert = ver.indexOf(n) < 0; });
+    if (porEnfocar) porEnfocar.focus({ preventScroll: true });
+    porEnfocar = null;
+  }
+
+  /* ¿Hay una letra justo bajo el puntero? Ahí el ratón selecciona, no pasa la hoja. */
+  function sobreTexto(x, y) {
+    if (!document.caretPositionFromPoint && !document.caretRangeFromPoint) return false;
+    var p = document.caretPositionFromPoint ? document.caretPositionFromPoint(x, y) : document.caretRangeFromPoint(x, y);
+    var nodo = p && (p.offsetNode || p.startContainer);
+    if (!nodo || nodo.nodeType !== 3) return false;
+    var r = document.createRange();
+    r.selectNodeContents(nodo);
+    return Array.prototype.some.call(r.getClientRects(), function (c) {
+      return x >= c.left && x <= c.right && y >= c.top && y <= c.bottom;
+    });
+  }
+
+  function enSeleccion(x, y) {
+    var s = window.getSelection();
+    if (s.isCollapsed) return false;
+    return Array.prototype.some.call(s.getRangeAt(0).getClientRects(), function (c) {
+      return x >= c.left && x <= c.right && y >= c.top && y <= c.bottom;
+    });
+  }
+
+  /* Arrastrar la hoja con el ratón o el dedo. */
+  function gestosLibro() {
+    var esc = escena;
+    esc.addEventListener('pointerdown', function (e) {
+      tragarClic = false;
+      if (e.button || e.isPrimary === false || arrastre) return;
+      if (e.target.closest('a, button, summary, input') || enSeleccion(e.clientX, e.clientY)) return;
+      var raton = e.pointerType === 'mouse';
+      if (raton && !e.target.closest('.libro-esquina') && sobreTexto(e.clientX, e.clientY)) return;
+      var r = esc.getBoundingClientRect();
+      arrastre = { id: e.pointerId, raton: raton, x0: e.clientX, y0: e.clientY, activo: false,
+                   lomo: doble ? r.left + r.width / 2 : r.left, muestras: [] };
+    });
+    esc.addEventListener('selectstart', function (e) { if (arrastre) e.preventDefault(); });
+    esc.addEventListener('dragstart', function (e) { if (arrastre) e.preventDefault(); });
+
+    function agarrar(e, dx) {
+      var g = arrastre;
+      var d = dx < 0 ? 1 : -1;
+      var medio = doble ? g.lomo : g.lomo + ancho / 2;
+      // Solo desde la mitad que corresponde; un dedo en la otra sigue contando como deslizamiento rápido.
+      var vale = d > 0 ? g.x0 >= medio && actual < ultima() : g.x0 < medio && actual > 0;
+      g.activo = true;
+      g.d = d;
+      try { esc.setPointerCapture(g.id); } catch (err) { /* puntero ya suelto */ }
+      if (!vale || reducido.matches) return;
+      var i = d > 0 ? actual : actual - 1;
+      if (vuelos.has(i)) aterrizar(vuelos.get(i));
+      vuelos.forEach(acelerar);
+      g.v = nuevoVuelo(i);
+      g.radio = Math.max(ancho * 0.3, Math.abs(g.x0 - g.lomo));
+      g.x = e.clientX;
+      asentar(actual);
+      if (hojas[i + 1]) hojas[i + 1].hidden = false;   // lo que queda a la vista debajo
+      colocar(g.v, g.v.a);
+    }
+
+    function segun(g) {
+      // Doble: el punto agarrado sigue al puntero. Simple: el lomo está en el borde, así que recorrido lineal.
+      if (doble) return Math.acos(acotar((g.x - g.lomo) / g.radio, -1, 1)) / Math.PI;
+      return acotar((g.d > 0 ? 0 : 1) + (g.x0 - g.x) / (ancho * 0.9), 0, 1);
+    }
+
+    esc.addEventListener('pointermove', function (e) {
+      var g = arrastre;
+      if (!g || e.pointerId !== g.id) return;
+      var dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (!g.activo) {
+        if (g.raton && !(e.buttons & 1)) { arrastre = null; return; }
+        if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+        if (Math.abs(dy) > Math.abs(dx)) { arrastre = null; return; }
+        agarrar(e, dx);
+      }
+      g.x = e.clientX;
+      if (!g.v) return;
+      g.muestras.push({ t: e.timeStamp, a: segun(g) });
+      if (g.muestras.length > 5) g.muestras.shift();
+      if (!g.pedido) g.pedido = requestAnimationFrame(function () {
+        g.pedido = 0;
+        if (arrastre === g && vuelos.get(g.v.i) === g.v) colocar(g.v, segun(g));
+      });
+    }, { passive: true });
+
+    function soltar(e) {
+      var g = arrastre;
+      if (!g || e.pointerId !== g.id) return;
+      arrastre = null;
+      if (!g.activo) return;
+      tragarClic = true;
+      var cancelado = e.type === 'pointercancel';
+      var dx = e.clientX - g.x0;
+      if (!g.v) {
+        if (!cancelado && Math.abs(dx) > 50 && dx * g.d < 0) paso(g.d);
+        return;
+      }
+      cancelAnimationFrame(g.pedido);
+      if (vuelos.get(g.v.i) !== g.v) return;
+      g.x = cancelado ? g.x : e.clientX;
+      var a = segun(g);
+      var m0 = g.muestras[0], m1 = g.muestras[g.muestras.length - 1];
+      var v = m0 && m1.t > m0.t && e.timeStamp - m1.t < 80 ? (m1.a - m0.a) / (m1.t - m0.t) : 0;   // por ms
+      var avance = g.d > 0 ? a : 1 - a;
+      var sigue = !cancelado && (v * g.d > 0.0012 || (avance > 0.5 && v * g.d > -0.0012));
+      colocar(g.v, a);
+      if (sigue) irVista(actual + g.d, { velocidad: v, proporcional: true });
+      else lanzar(g.v.i, g.d > 0 ? 0 : 1, { velocidad: v, proporcional: true });
+    }
+    esc.addEventListener('pointerup', soltar);
+    esc.addEventListener('pointercancel', soltar);
+  }
+
+  function acelerar(v) {
+    if (v.anims.length) v.anims.forEach(function (x) { x.updatePlaybackRate(2.6); });
   }
 
   function anunciar() {
@@ -500,6 +791,8 @@
       if (s === activo) s.el.setAttribute('aria-current', 'location');
       else s.el.removeAttribute('aria-current');
     });
+    var esq = escena.querySelectorAll('.libro-esquina');
+    if (esq.length) { esq[0].hidden = actual >= ultima(); esq[1].hidden = actual <= 0; }
     // En vista simple los separadores son una fila: el activo, a la vista.
     if (activo && !doble) {
       var fila = activo.el.parentElement;
@@ -525,58 +818,61 @@
   function irVista(k, opciones) {
     opciones = opciones || {};
     k = Math.max(0, Math.min(ultima(), k));
-    if (fin) fin();
     var desde = actual;
+    // Un cambio de vista ajeno al gesto (enlace, teclado, URL) suelta la hoja que se estuviera arrastrando.
+    var suelta = arrastre && arrastre.activo ? arrastre : null;
+    if (suelta) { arrastre = null; tragarClic = true; cancelAnimationFrame(suelta.pedido); }
     actual = k;
-    function terminar() {
-      asentar(k);
-      if (opciones.foco !== false) {
-        var n = opciones.pagina !== undefined ? opciones.pagina : visibles(k)[0];
-        paginas[n].el.focus({ preventScroll: true });
-      }
-    }
     if (k !== desde) escena.classList.remove('fundido');
     anunciar();
     if (opciones.url !== false) escribirUrl(opciones.id !== undefined ? opciones.id : idDeVista());
-    if (k === desde || opciones.animar === false || reducido.matches) {
-      terminar();
-      if (k !== desde && reducido.matches) {
-        void escena.offsetWidth;
-        escena.classList.add('fundido');
-      }
-      return;
+    var quieto = opciones.animar === false || reducido.matches;
+    if (quieto) {
+      Array.from(vuelos.values()).forEach(retirar);
+    } else if (k !== desde) {
+      volar(desde, k, opciones);
+    } else if (suelta && suelta.v) {
+      lanzar(suelta.v.i, suelta.v.i < k ? 1 : 0, { proporcional: true });
     }
-    // Un solo giro, también en saltos largos.
-    var adelante = k > desde;
-    var i = adelante ? k - 1 : k;
-    var hoja = hojas[i];
-    var ms = Math.abs(k - desde) > 1 ? 420 : 700;
-    [desde - 1, desde, k - 1, k].forEach(function (j) { if (hojas[j]) hojas[j].hidden = false; });
-    hojas.forEach(function (h, j) {
-      if (j === i) return;
-      var pasada = adelante ? j < desde : j < k;
-      h.classList.toggle('pasada', pasada);
-      h.style.zIndex = pasada ? j + 1 : hojas.length - j;
-      // En un salto largo se esconden las intermedias, que taparían el destino.
-      if (j !== desde - 1 && j !== desde && j !== k - 1 && j !== k) h.hidden = true;
+    // Hasta que aterrice, el foco se queda donde está (esa página no pasa a inerte antes).
+    porEnfocar = opciones.foco === false ? null
+      : paginas[opciones.pagina !== undefined ? opciones.pagina : visibles(k)[0]].el;
+    asentar(k);
+    if (k !== desde && reducido.matches && opciones.animar !== false) {
+      void escena.offsetWidth;
+      escena.classList.add('fundido');
+    }
+  }
+
+  /* Un paso o un salto: en los saltos largos las hojas pasan en cascada, seis como mucho (< 900 ms). */
+  function volar(desde, k, opciones) {
+    var d = k > desde ? 1 : -1;
+    var lista = [];
+    for (var i = d > 0 ? desde : desde - 1; d > 0 ? i < k : i >= k; i += d) lista.push(i);
+    if (lista.length > 6) {
+      lista.slice(3, -3).forEach(function (j) { saltadas.add(j); });
+      lista = lista.slice(0, 3).concat(lista.slice(-3));
+    }
+    vuelos.forEach(function (v, j) {
+      if (lista.indexOf(j) >= 0) return;
+      if (v.meta !== (j < k ? 1 : 0) || !v.anims.length) lista.push(j);
+      else acelerar(v);
     });
-    if (adelante && hojas[k]) { hojas[k].style.zIndex = hojas.length + 1; hojas[k].classList.remove('pasada'); }
-    if (!adelante && hojas[k - 1]) { hojas[k - 1].style.zIndex = hojas.length + 1; hojas[k - 1].classList.add('pasada'); }
-    hoja.hidden = false;
-    hoja.classList.toggle('pasada', !adelante);
-    hoja.style.setProperty('--giro', ms + 'ms');
-    void hoja.offsetWidth;
-    hoja.classList.add('girando');
-    hoja.classList.toggle('pasada', adelante);
-    var reloj = setTimeout(function () { if (fin) fin(); }, ms + 40);
-    fin = function () {
-      clearTimeout(reloj);
-      fin = null;
-      terminar();
-    };
+    var cascada = lista.length > 1;
+    lista.forEach(function (j, n) {
+      saltadas.delete(j);
+      lanzar(j, j < k ? 1 : 0, {
+        dur: cascada ? (j === 0 ? 560 : 500) : 0,
+        retardo: cascada ? n * 60 : 0,
+        velocidad: opciones.velocidad,
+        proporcional: opciones.proporcional
+      });
+      vuelos.get(j).anims.forEach(function (x) { x.playbackRate = 1; });
+    });
   }
 
   function paso(d) {
+    if (arrastre && arrastre.activo) return;
     if (m) irCapitulo(actual + d);
     else irVista(actual + d);
   }
@@ -610,7 +906,7 @@
 
   // Clic cerca del borde exterior de la hoja.
   window.addEventListener('click', function (e) {
-    if (!libro || m || !escena.contains(e.target) || e.target.closest('a, button, summary, input')) return;
+    if (!libro || m || tragarClic || !escena.contains(e.target) || e.target.closest('a, button, summary, input')) return;
     if (String(window.getSelection())) return;
     var r = escena.getBoundingClientRect();
     var borde = Math.min(48, r.width * 0.1);
@@ -634,18 +930,6 @@
     else if (e.key === 'Home') { e.preventDefault(); irVista(0); }
     else if (e.key === 'End') { e.preventDefault(); irVista(ultima()); }
   });
-
-  var toque = null;
-  window.addEventListener('touchstart', function (e) {
-    toque = libro && !m && e.touches.length === 1 && escena.contains(e.target)
-      ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
-  }, { passive: true });
-  window.addEventListener('touchend', function (e) {
-    if (!toque || !libro) return;
-    var dx = e.changedTouches[0].clientX - toque.x, dy = e.changedTouches[0].clientY - toque.y;
-    toque = null;
-    if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) paso(dx < 0 ? 1 : -1);
-  }, { passive: true });
 
   window.addEventListener('hashchange', function () {
     if (libro) irId(idDeHash(location.hash));
@@ -764,6 +1048,7 @@
     var rotulo = crear('span', 'movil-capitulo');
     var medidor = crear('div', 'movil-progreso');
     var relleno = crear('div', 'movil-progreso-relleno');
+    relleno.style.transform = 'scaleX(0)';
     medidor.setAttribute('role', 'progressbar');
     medidor.setAttribute('aria-label', 'Lectura del capítulo');
     medidor.setAttribute('aria-valuemin', '0');
@@ -816,7 +1101,7 @@
       pagina.dataset.pagina = n + 1;
       if (g.h2) seccion.dataset.capitulo = pagina.dataset.capitulo = corto;
       pagina.appendChild(contenido);
-      seccion.appendChild(pagina);
+      seccion.append(pagina, crear('div', 'hoja-sombra'));
       seccion.hidden = true;
       escena.appendChild(seccion);
       g.bloques.forEach(function (b) { mover(b, contenido); });
@@ -889,17 +1174,7 @@
       else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
     });
 
-    // Deslizar hacia abajo desde la cabecera, o hacia un lado, lo cierra.
-    var inicio = null;
-    cajon.addEventListener('pointerdown', function (e) {
-      inicio = e.pointerType === 'mouse' ? null : { x: e.clientX, y: e.clientY, arriba: cabecera.contains(e.target) };
-    });
-    cajon.addEventListener('pointerup', function (e) {
-      if (!inicio) return;
-      var dx = e.clientX - inicio.x, dy = e.clientY - inicio.y;
-      if ((inicio.arriba && dy > 60) || (Math.abs(dx) > 80 && Math.abs(dx) > 2 * Math.abs(dy))) cerrarCajon(true);
-      inicio = null;
-    });
+    arrastrarCajon(cajon, cabecera);
 
     libro.append(velo, cajon);
     m.velo = velo; m.cajon = cajon;
@@ -910,10 +1185,25 @@
     raiz.classList.toggle('movil-cajon-abierto', si);
   }
 
+  var CURVA = 'cubic-bezier(.22, .75, .25, 1)';   // la del muelle, para lo que no gira
+
+  function apaisado() { return window.matchMedia('(orientation: landscape)').matches; }
+
+  /* El cajón sube desde abajo (o entra por la derecha en horizontal). */
+  function fueraDelCajon() { return apaisado() ? 'translate3d(100%,0,0)' : 'translate3d(0,100%,0)'; }
+
   function abrirCajon() {
+    if (m.cierre) m.cierre.acabar();
     m.velo.hidden = m.cajon.hidden = false;
     m.abridor.setAttribute('aria-expanded', 'true');
     fondoInerte(true);
+    if (reducido.matches) {
+      m.cajon.animate([{ opacity: 0 }, { opacity: 1 }], 150);
+      m.velo.animate([{ opacity: 0 }, { opacity: 1 }], 150);
+    } else {
+      m.cajon.animate([{ transform: fueraDelCajon() }, { transform: 'translate3d(0,0,0)' }], { duration: 320, easing: CURVA });
+      m.velo.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, easing: CURVA });
+    }
     var entradas = m.cajon.querySelectorAll('.movil-indice-capitulo');
     Array.prototype.forEach.call(entradas, function (li, i) {
       li.classList.toggle('actual', i === actual);
@@ -931,12 +1221,82 @@
     marcado.focus({ preventScroll: true });
   }
 
-  function cerrarCajon(devolverFoco) {
+  /* `ya`: sin animación (se va a otro capítulo). */
+  function cerrarCajon(devolverFoco, ya) {
     if (!m || m.cajon.hidden) return;
-    m.velo.hidden = m.cajon.hidden = true;
+    if (m.cierre) { if (ya) m.cierre.acabar(); return; }
+    var cajon = m.cajon, velo = m.velo, actualM = m;
+    var desde = cajon.style.transform || 'translate3d(0,0,0)';
+    var opacidad = velo.style.opacity || 1;
     m.abridor.setAttribute('aria-expanded', 'false');
     fondoInerte(false);
     if (devolverFoco) m.abridor.focus({ preventScroll: true });
+    var anims = [];
+    function acabar() {
+      actualM.cierre = null;
+      velo.hidden = cajon.hidden = true;
+      cajon.style.transform = velo.style.opacity = '';
+      anims.forEach(function (a) { a.cancel(); });
+    }
+    if (ya) { acabar(); return; }
+    var tiempo = { duration: reducido.matches ? 150 : 260, easing: CURVA, fill: 'forwards' };
+    anims = [
+      cajon.animate(reducido.matches ? [{ opacity: 1 }, { opacity: 0 }]
+        : [{ transform: desde }, { transform: fueraDelCajon() }], tiempo),
+      velo.animate([{ opacity: opacidad }, { opacity: 0 }], tiempo)
+    ];
+    m.cierre = { acabar: acabar };
+    anims[0].onfinish = function () { if (actualM.cierre && anims.length) acabar(); };
+  }
+
+  /* El cajón sigue al dedo: hacia abajo desde la cabecera, o hacia un lado. Al soltar, cierra o vuelve. */
+  function arrastrarCajon(cajon, cabecera) {
+    var g = null;
+    cajon.addEventListener('pointerdown', function (e) {
+      g = e.pointerType === 'mouse' || e.isPrimary === false ? null
+        : { id: e.pointerId, x: e.clientX, y: e.clientY, arriba: cabecera.contains(e.target), eje: '', d: 0, v: 0, t: e.timeStamp };
+    });
+    function colocar() {
+      if (!m) return;
+      g.pedido = 0;
+      cajon.style.transform = g.eje === 'x' ? 'translate3d(' + g.d + 'px,0,0)' : 'translate3d(0,' + g.d + 'px,0)';
+      m.velo.style.opacity = Math.max(0, 1 - Math.abs(g.d) / g.largo);
+    }
+    cajon.addEventListener('pointermove', function (e) {
+      if (!g || e.pointerId !== g.id) return;
+      var dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (!g.eje) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (g.arriba && dy > Math.abs(dx)) g.eje = 'y';
+        else if (Math.abs(dx) > Math.abs(dy)) g.eje = 'x';
+        else { g = null; return; }
+        g.largo = (g.eje === 'x' ? cajon.offsetWidth : cajon.offsetHeight) || 1;
+        try { cajon.setPointerCapture(g.id); } catch (err) { /* puntero ya suelto */ }
+      }
+      var d = g.eje === 'x' ? dx : Math.max(0, dy);
+      if (e.timeStamp > g.t) g.v = (d - g.d) / (e.timeStamp - g.t);
+      g.d = d;
+      g.t = e.timeStamp;
+      if (!reducido.matches && !g.pedido) g.pedido = requestAnimationFrame(colocar);
+    }, { passive: true });
+    function soltar(e) {
+      var s = g;
+      g = null;
+      if (!s || !s.eje || e.pointerId !== s.id) return;
+      cancelAnimationFrame(s.pedido);
+      var rapido = e.timeStamp - s.t < 80 && s.v * s.d > 0 && Math.abs(s.v) > 0.5;
+      if (e.type === 'pointerup' && (rapido || Math.abs(s.d) > (s.eje === 'x' ? 80 : 90))) {
+        // La animación sale de donde esté el dedo.
+        if (!reducido.matches) cajon.style.transform = s.eje === 'x' ? 'translate3d(' + s.d + 'px,0,0)' : 'translate3d(0,' + s.d + 'px,0)';
+        cerrarCajon(true);
+        return;
+      }
+      var desde = cajon.style.transform;
+      cajon.style.transform = m.velo.style.opacity = '';
+      if (desde) cajon.animate([{ transform: desde }, { transform: 'translate3d(0,0,0)' }], { duration: 260, easing: CURVA });
+    }
+    cajon.addEventListener('pointerup', soltar);
+    cajon.addEventListener('pointercancel', soltar);
   }
 
   function medirAviso() {
@@ -948,7 +1308,7 @@
     if (!m) return;
     var recorrido = raiz.scrollHeight - window.innerHeight;
     var p = recorrido > 0 ? Math.max(0, Math.min(1, window.scrollY / recorrido)) : 1;
-    m.relleno.style.width = (p * 100).toFixed(1) + '%';
+    m.relleno.style.transform = 'scaleX(' + p.toFixed(4) + ')';
     m.medidor.setAttribute('aria-valuenow', String(Math.round(p * 100)));
   }
 
@@ -973,7 +1333,8 @@
   function irCapitulo(n, opciones) {
     opciones = opciones || {};
     n = Math.max(0, Math.min(paginas.length - 1, n));
-    cerrarCajon(false);
+    cerrarCajon(false, true);
+    if (m.soltarGesto) m.soltarGesto();
     if (fin) fin();
     var desde = actual;
     var nueva = paginas[n];
@@ -1018,58 +1379,208 @@
     }
     // Paso de hoja: la vieja se queda donde se estaba leyendo y una de las dos gira.
     var adelante = n > desde;
-    vieja.seccion.hidden = false;
-    vieja.seccion.inert = true;
+    var par = opciones.par || montarPar(vieja, nueva, adelante);
+    // La vieja sale del flujo, a la altura a la que se estaba leyendo; la nueva ocupa su sitio.
+    vieja.seccion.classList.add('flota');
+    nueva.seccion.classList.remove('flota');
+    nueva.seccion.style.top = '';
     vieja.seccion.style.top = -yVieja + window.scrollY + 'px';
-    vieja.seccion.classList.add(adelante ? 'sale-sig' : 'sale-ant');
-    nueva.seccion.classList.add(adelante ? 'entra-sig' : 'entra-ant');
-    escena.classList.add('pasando');
-    var reloj = setTimeout(function () { if (fin) fin(); }, 420);
-    fin = function () {
-      clearTimeout(reloj);
-      fin = null;
-      vieja.seccion.hidden = true;
-      vieja.seccion.inert = false;
-      vieja.seccion.style.top = '';
-      vieja.seccion.classList.remove('sale-sig', 'sale-ant');
-      nueva.seccion.classList.remove('entra-sig', 'entra-ant');
-      escena.classList.remove('pasando');
+    situarPar(par, adelante ? yVieja : 0);
+    var r = opciones.r !== undefined ? opciones.r : (adelante ? 0 : 1);
+    animarPar(par, r, adelante ? 1 : 0, opciones.velocidad, function () {
       progreso();
       terminar();
+    });
+  }
+
+  /* ---------- Paso de hoja en el móvil: r = 0 (plana) … 1 (girada 96°) ---------- */
+
+  function montarPar(vieja, nueva, adelante) {
+    var par = { vieja: vieja, nueva: nueva, mueve: adelante ? vieja : nueva, quieta: adelante ? nueva : vieja,
+                proyeccion: crear('div', 'libro-proyeccion'), ancho: escena.clientWidth || window.innerWidth };
+    nueva.seccion.hidden = false;
+    vieja.seccion.hidden = false;
+    vieja.seccion.inert = true;
+    vieja.seccion.classList.add(adelante ? 'sale-sig' : 'sale-ant');
+    nueva.seccion.classList.add(adelante ? 'entra-sig' : 'entra-ant');
+    par.mueve.seccion.classList.add('gira');
+    par.sombra = par.mueve.seccion.querySelector('.hoja-sombra');
+    escena.appendChild(par.proyeccion);
+    escena.classList.add('pasando');
+    return par;
+  }
+
+  /* Sombras y punto de fuga, a la altura de lo que se ve. `corte` = cuánto de la que gira queda por encima. */
+  function situarPar(par, corte) {
+    escena.style.perspectiveOrigin = '50% ' + Math.round(window.scrollY + window.innerHeight * 0.4) + 'px';
+    par.sombra.style.top = corte + 'px';
+    par.proyeccion.style.top = window.scrollY + 'px';
+  }
+
+  function estilosDePar(par) {
+    var giro = 96 * Math.PI / 180;
+    return [
+      function (r) { return { transform: 'rotateY(' + (-96 * r).toFixed(2) + 'deg)' }; },
+      function (r) { return { opacity: acotar(r * 0.85, 0, 1) }; },
+      function (r) { return proyectada(Math.max(0, borde(par.ancho, giro * r, 1400, par.ancho / 2)), giro * r, 0.9); }
+    ];
+  }
+
+  function piezas(par) { return [par.mueve.seccion, par.sombra, par.proyeccion]; }
+
+  function colocarPar(par, r) {
+    par.r = r;
+    estilosDePar(par).forEach(function (f, i) {
+      var estilo = f(r);
+      for (var k in estilo) piezas(par)[i].style[k] = estilo[k];
+    });
+  }
+
+  function limpiarPar(par) {
+    par.mueve.seccion.classList.remove('gira');
+    [par.vieja, par.nueva].forEach(function (p) {
+      p.seccion.classList.remove('sale-sig', 'sale-ant', 'entra-sig', 'entra-ant', 'flota');
+      p.seccion.style.top = p.seccion.style.transform = '';
+      p.seccion.inert = false;
+    });
+    par.sombra.style.opacity = par.sombra.style.top = '';
+    par.proyeccion.remove();
+    escena.style.perspectiveOrigin = '';
+    escena.classList.remove('pasando');
+  }
+
+  /* Lleva el par de r0 a r1 y lo desmonta. `fin` permite cerrarlo antes de tiempo. */
+  function animarPar(par, r0, r1, velocidad, despues) {
+    var falta = Math.abs(r1 - r0);
+    var dur = Math.round(160 + 400 * Math.min(1, falta));
+    var v0 = falta > 0.01 ? acotar((velocidad || 0) * (r1 > r0 ? 1 : -1) * dur / falta, 0, MUELLE) : 0;
+    var anims = estilosDePar(par).map(function (f, i) {
+      return piezas(par)[i].animate(fotogramas(r0, r1, v0, f), { duration: dur, fill: 'both' });
+    });
+    par.mueve.seccion.style.transform = '';
+    par.sombra.style.opacity = '';
+    fin = function () {
+      fin = null;
+      var fuera = par.nueva === paginas[actual] ? par.vieja : par.nueva;
+      limpiarPar(par);
+      anims.forEach(function (a) { a.cancel(); });
+      fuera.seccion.hidden = true;
+      despues();
+    };
+    var este = fin;
+    anims[0].onfinish = function () { if (fin === este) fin(); };
+  }
+
+  /* La hoja sigue al dedo en horizontal, sin estorbar al scroll ni a las tablas anchas. */
+  function gestos() {
+    var g = null;
+    escena.addEventListener('pointerdown', function (e) {
+      if (g || e.pointerType === 'mouse' || e.isPrimary === false) return;
+      if (e.target.closest('.movil-tabla.desplaza, pre, input, button, .movil-buscador')) return;
+      g = { id: e.pointerId, x: e.clientX, y: e.clientY, activo: false, muestras: [] };
+    });
+
+    function empezar(dx) {
+      if (fin) fin();
+      g.activo = true;
+      g.d = dx < 0 ? 1 : -1;
+      try { escena.setPointerCapture(g.id); } catch (err) { /* puntero ya suelto */ }
+      if (reducido.matches) return;
+      var otra = paginas[actual + g.d];
+      g.ancho = escena.clientWidth || window.innerWidth;
+      g.radio = Math.max(g.ancho * 0.5, g.d > 0 ? g.x : g.ancho - g.x);
+      if (!otra) { g.tope = paginas[actual].seccion; return; }
+      g.par = montarPar(paginas[actual], otra, g.d > 0);
+      // La vecina se enseña desde su principio, a la altura de la pantalla.
+      otra.seccion.classList.add('flota');
+      otra.seccion.style.top = window.scrollY + 'px';
+      situarPar(g.par, g.d > 0 ? window.scrollY : 0);
+    }
+
+    function segun(gesto, dx) {
+      var c = gesto.d > 0 ? 1 + dx / gesto.radio : dx / gesto.radio;
+      return Math.acos(acotar(c, Math.cos(96 * Math.PI / 180), 1)) / (96 * Math.PI / 180);
+    }
+
+    /* En el primer y el último capítulo cede poco y cada vez menos. */
+    function elastico(dx) { return (dx < 0 ? -1 : 1) * 56 * (1 - Math.exp(-Math.abs(dx) / 180)); }
+
+    function pintar() {
+      g.pedido = 0;
+      if (g.par) colocarPar(g.par, segun(g, g.dx));
+      else if (g.tope) g.tope.style.transform = 'translate3d(' + elastico(g.dx).toFixed(1) + 'px,0,0)';
+    }
+
+    escena.addEventListener('pointermove', function (e) {
+      if (!g || e.pointerId !== g.id) return;
+      var dx = e.clientX - g.x, dy = e.clientY - g.y;
+      if (!g.activo) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) * 1.2 > Math.abs(dx) || String(window.getSelection())) { g = null; return; }
+        empezar(dx);
+      }
+      g.dx = dx;
+      g.muestras.push({ t: e.timeStamp, x: e.clientX });
+      if (g.muestras.length > 5) g.muestras.shift();
+      if ((g.par || g.tope) && !g.pedido) g.pedido = requestAnimationFrame(pintar);
+    }, { passive: true });
+
+    function soltar(e) {
+      var s = g;
+      if (!s || e.pointerId !== s.id) return;
+      g = null;
+      if (!s.activo) return;
+      cancelAnimationFrame(s.pedido);
+      var cancelado = e.type === 'pointercancel';
+      var dx = cancelado ? s.dx || 0 : e.clientX - s.x;
+      var m0 = s.muestras[0], m1 = s.muestras[s.muestras.length - 1];
+      var v = m0 && m1.t > m0.t && e.timeStamp - m1.t < 80 ? (m1.x - m0.x) / (m1.t - m0.t) : 0;   // px por ms
+      var sigue = !cancelado && -s.d * v > -0.2 && (-s.d * v > 0.45 || -s.d * dx > s.ancho * 0.33);
+      if (s.tope) {
+        var desde = s.tope.style.transform;
+        s.tope.style.transform = '';
+        if (desde) s.tope.animate([{ transform: desde }, { transform: 'translate3d(0,0,0)' }], { duration: 300, easing: CURVA });
+        return;
+      }
+      if (!s.par) {   // movimiento reducido: cambia al soltar
+        if (!cancelado && -s.d * dx > 70) paso(s.d);
+        return;
+      }
+      var r = segun(s, dx);
+      colocarPar(s.par, r);
+      var vr = -v / s.radio;
+      if (sigue) { irCapitulo(actual + s.d, { par: s.par, r: r, velocidad: vr }); return; }
+      animarPar(s.par, r, s.d > 0 ? 0 : 1, vr, function () {});
+    }
+    escena.addEventListener('pointerup', soltar);
+    escena.addEventListener('pointercancel', soltar);
+    // Si algo externo cambia de capítulo a mitad del gesto, se abandona.
+    m.soltarGesto = function () {
+      if (!g) return;
+      cancelAnimationFrame(g.pedido);
+      if (g.par) { g.par.nueva.seccion.hidden = true; limpiarPar(g.par); }
+      if (g.tope) g.tope.style.transform = '';
+      g = null;
     };
   }
 
-  /* Deslizar en horizontal para cambiar de capítulo, sin estorbar al scroll ni a las tablas anchas. */
-  function gestos() {
-    var inicio = null;
-    escena.addEventListener('pointerdown', function (e) {
-      inicio = null;
-      if (e.pointerType === 'mouse' || e.isPrimary === false) return;
-      if (e.target.closest('.movil-tabla.desplaza, pre, input, button, .movil-buscador')) return;
-      inicio = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-    });
-    escena.addEventListener('pointercancel', function () { inicio = null; });
-    escena.addEventListener('pointerup', function (e) {
-      if (!inicio) return;
-      var dx = e.clientX - inicio.x, dy = e.clientY - inicio.y, t = e.timeStamp - inicio.t;
-      inicio = null;
-      if (t > 900 || Math.abs(dx) < 70 || Math.abs(dx) < 2 * Math.abs(dy) || String(window.getSelection())) return;
-      paso(dx < 0 ? 1 : -1);
-    });
-  }
-
+  var porPintar = 0;
   window.addEventListener('scroll', function () {
-    if (!m || !libro) return;
-    var y = window.scrollY;
-    if (y > m.ultimoY + 6 && y > 80) m.barra.classList.add('oculta');
-    else if (y < m.ultimoY - 6 || y <= 80) m.barra.classList.remove('oculta');
-    m.ultimoY = y;
-    progreso();
-    clearTimeout(m.anota);
-    var actualM = m;
-    m.anota = setTimeout(function () {
-      if (m === actualM && window.innerWidth === m.anchoVisto) m.sitio = sitioDeLectura();
-    }, 120);
+    if (!m || !libro || porPintar) return;
+    porPintar = requestAnimationFrame(function () {
+      porPintar = 0;
+      if (!m || !libro) return;
+      var y = window.scrollY;
+      if (y > m.ultimoY + 6 && y > 80) m.barra.classList.add('oculta');
+      else if (y < m.ultimoY - 6 || y <= 80) m.barra.classList.remove('oculta');
+      m.ultimoY = y;
+      progreso();
+      clearTimeout(m.anota);
+      var actualM = m;
+      m.anota = setTimeout(function () {
+        if (m === actualM && window.innerWidth === m.anchoVisto) m.sitio = sitioDeLectura();
+      }, 120);
+    });
   }, { passive: true });
 
   /* Al girar el teléfono cambia el ancho y el texto se recoloca: se vuelve al mismo sitio. */
@@ -1187,7 +1698,7 @@
           medida = nueva;
           // En móvil el alto cambia solo (barra del navegador, teclado): no se reconstruye.
           if (m && modoActual() === 'movil') { recolocarMovil(); return; }
-          if (fin) fin();
+          rematar();
           paginar(anclaActual());
         }, 250);
       }

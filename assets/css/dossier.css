@@ -172,7 +172,7 @@ html:not(.modo-libro) .post-article > .post-hero { display: block; width: calc(1
 .post-back a { font: 700 14px/1.4 var(--maquina); letter-spacing: 0; text-transform: none; color: var(--boli); }
 
 /* ───────── Modo libro ───────── */
-.libro { --pagina-margen: 50px; color: var(--tinta); }
+.libro { --pagina-margen: 50px; color: var(--tinta); scrollbar-color: var(--manila-sombra) transparent; }
 
 .modo-libro .pagina {
   padding: var(--pagina-margen);
